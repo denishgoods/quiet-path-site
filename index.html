@@ -1406,6 +1406,17 @@ html, body { margin: 0; background: var(--surface-page); color: var(--ink); font
   .stone-kspr { pointer-events: none; background-repeat: no-repeat; background-image: var(--sd); filter: brightness(1.02) saturate(1.08);
                 -webkit-mask-image: var(--mk); mask-image: var(--mk); -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; }
 </style>
+<script>
+// VISITOR COUNT (Denis 2026-12-11: "add stats analitics", after the site moved from Netlify to GitHub Pages and
+// lost Netlify's numbers). GoatCounter: no cookies, so no banner. Only on the published site, so his own copy
+// opened as a file, the checks and test pages are never counted.
+if (location.hostname === "quiet-path.app") {
+  const gc = document.createElement("script");
+  gc.async = true; gc.src = "https://gc.zgo.at/count.js";
+  gc.dataset.goatcounter = "https://quiet-path.goatcounter.com/count";
+  document.head.appendChild(gc);
+}
+</script>
 </head>
 <body class="ag-grain">
 <div class="stone-curtain" id="stoneCurtain" aria-hidden="true"></div>
