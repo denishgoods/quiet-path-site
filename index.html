@@ -3586,11 +3586,11 @@ if (location.hostname === "quiet-path.app") {
   //   2. the PROGRESSION and the CHORD in it that the session starts on;
   //   3. the ENTRIES: the pads one after another in a dealt order (the first
   //      at once, so there is sound from the first second), the melody
-  //      anywhere in melSec.
+  //      anywhere in melSec (after the starting jingle, JINGLE).
   // Never the same key, progression and chord as last time, nor on Drift the
   // same mood, over a reload too (kept in localStorage). Everything after the
   // opening block is as it was.
-  const OPENING = { melSec: [4, 15], padGapSec: [0.5, 1.8], store: "ambient-engine.opening" };
+  const OPENING = { melSec: [6, 15], padGapSec: [0.5, 1.8], store: "ambient-engine.opening" };
   const opening = { at: -1, prog: 0, chord: 0, off: false, last: null };
   function openingLast() {
     if (!opening.last) { try { opening.last = JSON.parse(localStorage.getItem(OPENING.store)) || {}; } catch (e) { opening.last = {}; } }
@@ -3630,6 +3630,75 @@ if (location.hostname === "quiet-path.app") {
     if (lead > 0) pads.unshift(pads.splice(lead, 1)[0]);
     pads.forEach((L) => { L.nextNoteTime = at; at += between(OPENING.padGapSec); });
     if (melody) melody.nextTime = now + between(OPENING.melSec);
+  }
+
+  // ---- The starting jingle -------------------------------------------------
+  // (Denis, 2026-12-12: "we need a starting jingle (3-4 notes of the one
+  // instrument) to mark the start when it's quiet in the beginning".) The same
+  // little tune on the same instrument at every Play, so it is the device's
+  // own sound, but written in steps of the key and from the root of the chord
+  // the session opens on (OPENING), so it belongs to the music that follows.
+  // `steps` climb the key's notes from that root; no two notes of the ladder are
+  // a semitone apart (the chord's own are kept, the other left out), since the
+  // jingle's notes ring over each other. It ends on the root's octave.
+  // ITS OWN PATH: the music fades in over 7 s (-13 dB still after the first
+  // second), so the notes join after the fade, at the output, with the band's
+  // top cut and the Level knob's gain of their own; Mute, the limiter and the
+  // recorder come after that. A short echo gives them a room at once, and a
+  // send into the pads' reverb opens with the fade, so they melt into it.
+  const JINGLE = {
+    tunes: { rise: { steps: [0, 2, 3, 5], at: [0, 0.34, 0.68, 1.10] },      // up the chord to the octave
+             call: { steps: [3, 5, 4, 5], at: [0, 0.30, 0.78, 1.16] },      // up, a step back, home
+             fall: { steps: [7, 5, 3, 5], at: [0, 0.42, 0.84, 1.36] } },    // down two, and back up home
+    tune: "fall", voice: "Soft mallet",      // his pick of four, 2026-12-12: "c"
+    startSec: 0.25, lowHz: 195,     // the root it climbs from is the first one at or above this
+    level: 0.24, last: 1.15, ring: 1.0,
+    echoSec: 0.36, echoBack: 0.34, echo: 0.30, verb: 0.5, topHz: 2500, stopSec: 0.25,
+  };
+  const jingle = { off: false, out: null, vol: null, last: null };
+  function jingleNotes(chord, pcs, tune, lowHz) {
+    const near = (a, b) => ((a - b + 12) % 12) % 10 === 1;
+    // the chord's notes first, then each other one that sits by none already in
+    const own = chord.pcs.slice();
+    pcs.forEach((pc) => { if (!own.includes(pc) && !own.some((c) => near(pc, c))) own.push(pc); });
+    const ladder = [];
+    for (let m = 40; m < 110; m++) if (own.includes(m % 12)) ladder.push(m);
+    const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+    const from = ladder.findIndex((m) => m % 12 === chord.root && hz(m) >= lowHz * 0.999);
+    // home is the root's octave, however many steps the ladder has to it
+    const oct = ladder.indexOf(ladder[from] + 12) - from;
+    return tune.steps.map((s) => hz(ladder[from + (s === 5 ? oct : s > 5 ? oct + s - 5 : Math.min(s, oct - 1))]));
+  }
+  function jinglePlay(now) {
+    jingleStop(now);
+    if (jingle.off || PAD_LAB || !masterTrim) return;
+    const J = JINGLE, T = J.tunes[J.tune], V = MELODY_VOICES.find((v) => v.name === J.voice) || MELODY_VOICES[0];
+    const t0 = now + J.startSec, notes = jingleNotes(chordAt(t0), KEY_SETS[keyIndex].pcs, T, J.lowHz);
+    const node = (n, v) => { n.gain.value = v; return n; };
+    const bus = audioCtx.createGain(), top = audioCtx.createBiquadFilter(), vol = node(audioCtx.createGain(), userVolume());
+    top.type = "lowpass"; top.frequency.value = J.topHz; top.Q.value = -3;
+    const d = audioCtx.createDelay(1), back = node(audioCtx.createGain(), J.echoBack), wet = node(audioCtx.createGain(), J.echo), dark = audioCtx.createBiquadFilter();
+    d.delayTime.value = J.echoSec; dark.type = "lowpass"; dark.frequency.value = 1200; dark.Q.value = -3;
+    const send = node(audioCtx.createGain(), J.verb);
+    bus.connect(top); top.connect(vol); vol.connect(masterTrim);
+    bus.connect(d); d.connect(dark); dark.connect(back); back.connect(d); dark.connect(wet); wet.connect(top);
+    if (padReverbBus) { bus.connect(send); send.connect(padReverbBus); }
+    notes.forEach((f, k) => {
+      const end = k === notes.length - 1, pan = audioCtx.createStereoPanner();
+      pan.pan.value = (k - (notes.length - 1) / 2) * 0.12; pan.connect(bus);
+      playStruck(V, f, t0 + T.at[k], V.ring[0] * J.ring * (end ? 1.4 : 1), V.attack,
+                 J.level * V.gain * (V.makeup || 1) * Math.pow(261.63 / f, 0.5) * (end ? J.last : 1), pan);
+    });
+    jingle.out = { bus, all: [bus, top, vol, d, back, wet, dark, send], vol };
+    jingle.last = { at: t0, notes, voice: V.name, end: t0 + T.at[T.at.length - 1] };
+    const mine = jingle.out;
+    setTimeout(() => { if (jingle.out === mine) jingle.out = null; mine.all.forEach((n) => { try { n.disconnect(); } catch (e) {} }); }, 14000);
+  }
+  // Stop, or Play again: what is left of it goes quickly
+  function jingleStop(now) {
+    if (!jingle.out) return;
+    const g = jingle.out.vol.gain;
+    g.cancelScheduledValues(now); g.setTargetAtTime(0, now, JINGLE.stopSec / 3);
   }
 
   // The chord the progression timeline has at t, as written.
@@ -12623,6 +12692,7 @@ registerProcessor("demud", DeMud);
   // ---- Controls -----------------------------------------------------------
   masterVolSlider.addEventListener("input", () => {
     if (volumeGain) volumeGain.gain.setTargetAtTime(userVolume(), audioCtx.currentTime, 0.02);
+    if (jingle.out && running) jingle.out.vol.gain.setTargetAtTime(userVolume(), audioCtx.currentTime, 0.02);
   });
   // A KNOB'S READOUT AND ITS SOUND, APART (for KNOB DRIFT). The readout is
   // written with the drift held off, so it always shows the setting; the
@@ -14288,6 +14358,7 @@ registerProcessor("demud", DeMud);
     schedulerHandle = setInterval(schedulerTick, SCHEDULER_INTERVAL_MS);
     uiHandle = setInterval(updateUI, 80);
     running = true;
+    jinglePlay(now);                     // the starting jingle, over the fade (JINGLE)
     showFieldCredit();                   // and comes back with it
     setTransport(true);
     statusText.textContent = "running";
@@ -14481,6 +14552,7 @@ registerProcessor("demud", DeMud);
     // the same shape going out: audible to the end of the 4 s instead of gone
     // after two (the old fall lost 20 dB a second)
     glideFade(0, FADE_OUT_SEC);
+    jingleStop(now);
 
     clearInterval(schedulerHandle);
     running = false;
@@ -14992,7 +15064,7 @@ registerProcessor("demud", DeMud);
     arcIntensity, arcLayerScale, degFreq, degName, refreshLayerPitch,
     captureFrom, TEMPO, stepDur, MEL_BLOOM, bloomShape, partialEnergy, melBloomForce: (on) => { melBloomForced = on; applySpaceMode(); }, get melVerbSend() { return melVerbSend; }, PAD_BODY, padBodyFold, padBodyForce: (on) => { padBodyForced = on; }, OLD_NEW, oldNew, oldNewAt, oldNewReset, padBodyFor, melBloomAt, oldNewForce: (x) => { oldNewForced = x; oldNewSentAt = -1e9; applySpaceMode(); },
     start, stop, get running() { return running; },
-    SHORT_PRESENCE, shortPresence, shortPresenceAt, shortPresenceReset, shortPresenceForce, shortRestAt, get shortGate() { return shortGate; }, MOOD_DRIFT, moodDrift, moodDriftPick, moodDriftReset, moodDriftTick, moodChoice, MOODS, MOOD_CHOICES, melVoiceReset, get melVoiceOpened() { return melVoiceOpened; }, OPENING, opening, openingDeal, openingClash, openingReset, openingForce: (on) => { opening.off = !on; }, FORM, formWeights, formForce: (w) => { formForced = w; }, get formLockSkips() { return formLockSkips; }, widestLeap, answerStatement, formLockHolds, MEL_BUSY, melBusyAt, melBusyReset, melBusyForce: (b) => { melBusyForced = b; }, MEL_GUEST, melodyGestureVoice, melGuestReset, melGuestForce: (off) => { melGuestOff = !!off; }, PCHORUS, pchorus, chorusAmt, PCHORUS_PROCESSOR_SRC, MIRRORS, mirrors, mirrorsAmt, MIRRORS_PROCESSOR_SRC, REWIND, rewind, playRewind, rewindAmt, PAD_FILTER, padFilterHz, get padFilter() { return padFilter; }, PAD_LAB, padLab, padLabSet, padLabScale, PAD_LAB_SILENT, RETURN_BLOCK, RETURN_LOOSE, returnBlockPlan, returnLog, CHANCE_LOOP, chanceLoopNew, chanceLoopEvolve};
+    SHORT_PRESENCE, shortPresence, shortPresenceAt, shortPresenceReset, shortPresenceForce, shortRestAt, get shortGate() { return shortGate; }, MOOD_DRIFT, moodDrift, moodDriftPick, moodDriftReset, moodDriftTick, moodChoice, MOODS, MOOD_CHOICES, melVoiceReset, get melVoiceOpened() { return melVoiceOpened; }, JINGLE, jingle, jingleNotes, jinglePlay, jingleStop, jingleForce: (on) => { jingle.off = !on; }, OPENING, opening, openingDeal, openingClash, openingReset, openingForce: (on) => { opening.off = !on; }, FORM, formWeights, formForce: (w) => { formForced = w; }, get formLockSkips() { return formLockSkips; }, widestLeap, answerStatement, formLockHolds, MEL_BUSY, melBusyAt, melBusyReset, melBusyForce: (b) => { melBusyForced = b; }, MEL_GUEST, melodyGestureVoice, melGuestReset, melGuestForce: (off) => { melGuestOff = !!off; }, PCHORUS, pchorus, chorusAmt, PCHORUS_PROCESSOR_SRC, MIRRORS, mirrors, mirrorsAmt, MIRRORS_PROCESSOR_SRC, REWIND, rewind, playRewind, rewindAmt, PAD_FILTER, padFilterHz, get padFilter() { return padFilter; }, PAD_LAB, padLab, padLabSet, padLabScale, PAD_LAB_SILENT, RETURN_BLOCK, RETURN_LOOSE, returnBlockPlan, returnLog, CHANCE_LOOP, chanceLoopNew, chanceLoopEvolve};
 
   // THE IDEAS LAB'S PANEL (Denis, 2026-10-29: first only "LOADING", then
   // "don't play"). The lab used to play this page hidden in a frame, but a
