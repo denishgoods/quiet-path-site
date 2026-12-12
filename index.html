@@ -3239,7 +3239,7 @@ if (location.hostname === "quiet-path.app") {
   // on Play, and when Drift is chosen: a random mood, not the one it last opened on
   function moodDriftReset(now) {
     if (!$("mood") || $("mood").value !== "drift") { moodDrift.nextAt = Infinity; return; }
-    const names = MOOD_CHOICES.filter((n) => n !== moodDrift.cur);
+    const names = MOOD_CHOICES.filter((n) => n !== (moodDrift.cur || (opening.off ? null : openingLast().mood)));
     moodDrift.prev = null;
     moodDriftTo(names[Math.floor(Math.random() * names.length)], now);
   }
@@ -3553,18 +3553,83 @@ if (location.hostname === "quiet-path.app") {
     if (!blocks) { if (hbCache.size > 8) hbCache.clear(); blocks = []; hbCache.set(key, blocks); }
     for (let b = 0; ; b++) {
       if (b === blocks.length) {
-        const s = b ? blocks[b - 1].start + blocks[b - 1].len : origin;
-        const pi = b === 0 ? 0
+        let s = b ? blocks[b - 1].start + blocks[b - 1].len : origin;
+        // the session's first block opens where Play dealt it (OPENING); a
+        // return from a breakdown still comes back on the home progression
+        const op = b === 0 && origin === opening.at ? opening : null;
+        const pi = op ? Math.min(progs.length - 1, op.prog) : b === 0 ? 0
           : Math.min(progs.length - 1, Math.floor(normalCdf(slowDrift(61, s) / DRIFT_SD) * progs.length));
         const stretch = b === 0 ? 1 : 1 + PROG.stretch * slowDrift(62, s);
         const cyc = progs[pi].chords.reduce((sum, c) => sum + c.dur, 0) * stretch;
         const n = b === 0 ? PROG.returnCycles
           : Math.max(2, Math.round(PROG.blockSec * (1 + 0.35 * slowDrift(63, s)) / cyc));
+        // dealt to start on a later chord: the cycle began that much earlier
+        if (op) s -= progs[pi].chords.slice(0, op.chord % progs[pi].chords.length).reduce((sum, c) => sum + c.dur, 0);
         blocks.push({ prog: progs[pi], index: pi, stretch, cyc, start: s, len: n * cyc });
       }
       const B = blocks[b];
       if (t < B.start + B.len || b > 4000) return B;
     }
+  }
+
+  // ---- The opening --------------------------------------------------------
+  // (Denis, 2026-12-12: "when set to drift engine start with random item,
+  // right? i have impression that it start from the same each time".) He was
+  // right. Twelve fresh pages: the mood differed, but each always opened in
+  // its start key (dark and grey on the same five notes, D F G A C; bright
+  // one note away, E for D) and on its home
+  // progression from its first chord, twice round -- the same 56 s of chords
+  // every time -- with the melody at 6.0 s and the pads in one fixed order.
+  // His pick, all three: every Play now deals
+  //   1. the KEY, any the mood has. A pad note frozen by Stop carries on at
+  //      the next Play, so only keys with nothing a semitone from those;
+  //   2. the PROGRESSION and the CHORD in it that the session starts on;
+  //   3. the ENTRIES: the pads one after another in a dealt order (the first
+  //      at once, so there is sound from the first second), the melody
+  //      anywhere in melSec.
+  // Never the same key, progression and chord as last time, nor on Drift the
+  // same mood, over a reload too (kept in localStorage). Everything after the
+  // opening block is as it was.
+  const OPENING = { melSec: [4, 15], padGapSec: [0.5, 1.8], store: "ambient-engine.opening" };
+  const opening = { at: -1, prog: 0, chord: 0, off: false, last: null };
+  function openingLast() {
+    if (!opening.last) { try { opening.last = JSON.parse(localStorage.getItem(OPENING.store)) || {}; } catch (e) { opening.last = {}; } }
+    return opening.last;
+  }
+  // how many of the sounding notes sit a semitone from a note of this set
+  // without being in it
+  const openingClash = (pcs, held) => held.filter((h) => !pcs.includes(h) && pcs.some((p) => ((p - h + 12) % 12) % 10 === 1)).length;
+  function openingDeal(sets, progs, held, last, mood, rnd) {
+    const clash = sets.map((k) => openingClash(k.pcs, held)), least = Math.min(...clash);
+    let all = [];
+    sets.forEach((k, key) => { if (clash[key] === least)
+      progs.forEach((g, prog) => g.chords.forEach((c, chord) => all.push({ mood, key, prog, chord }))); });
+    const other = all.filter((o) => !(last && last.mood === mood && last.key === o.key && last.prog === o.prog && last.chord === o.chord));
+    if (other.length) all = other;
+    return all[Math.floor(rnd() * all.length)];
+  }
+  function openingReset(now) {
+    opening.at = -1;
+    if (opening.off || PAD_LAB) return;
+    const held = [];
+    layers.forEach((L) => (L.padNotes || []).forEach((n) => { if (n.until > now - 10) held.push(...(n.pcs || [])); }));
+    const o = openingDeal(KEY_SETS, CHORD_CYCLES[moodName] || CHORD_CYCLES.grey, held, openingLast(), moodName, Math.random);
+    opening.at = now; opening.prog = o.prog; opening.chord = o.chord; opening.last = o;
+    try { localStorage.setItem(OPENING.store, JSON.stringify(o)); } catch (e) {}
+    sections.cycleOrigin = now;          // the chords start here from the first note, not from the first tick
+    keyIndex = harmony.pendingKey = o.key;
+    layers.forEach(refreshLayerPitch);
+    retuneEnsemble();
+    const between = ([a, b]) => a + Math.random() * (b - a);
+    const pads = layers.filter((L) => L.kind !== "noise" && !L.second && !(L.padNotes || []).some((n) => n.until > now + 1));
+    let at = now + 0.1;
+    for (let i = pads.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pads[i], pads[j]] = [pads[j], pads[i]]; }
+    // one of the three lower layers leads: they carry the level, and with the
+    // quiet top ones first the fourth second came out 4 dB under (measured)
+    const lead = pads.findIndex((L) => L.id < 3);
+    if (lead > 0) pads.unshift(pads.splice(lead, 1)[0]);
+    pads.forEach((L) => { L.nextNoteTime = at; at += between(OPENING.padGapSec); });
+    if (melody) melody.nextTime = now + between(OPENING.melSec);
   }
 
   // The chord the progression timeline has at t, as written.
@@ -14206,6 +14271,7 @@ registerProcessor("demud", DeMud);
     melVoiceReset(now);                                    // and the melody opens on a new voice
     if (melody) melody.plant = null;                       // the ideas lab's grown phrases start a new plant
     moodDriftReset(now);                                   // and on Drift, a new mood (MOOD_DRIFT)
+    openingReset(now);                                     // and the key, the chords and the entries are dealt (OPENING)
     oldNewReset(now, layers.filter((l) => l.kind !== "noise"));   // and the mix of old and new sound (OLD_NEW)
     shortPresenceReset(now);                               // and the short loops' windows start over (SHORT_PRESENCE)
     pad2PresenceReset(now);                                // and the second pads' (PAD2_PRESENCE)
@@ -14926,7 +14992,7 @@ registerProcessor("demud", DeMud);
     arcIntensity, arcLayerScale, degFreq, degName, refreshLayerPitch,
     captureFrom, TEMPO, stepDur, MEL_BLOOM, bloomShape, partialEnergy, melBloomForce: (on) => { melBloomForced = on; applySpaceMode(); }, get melVerbSend() { return melVerbSend; }, PAD_BODY, padBodyFold, padBodyForce: (on) => { padBodyForced = on; }, OLD_NEW, oldNew, oldNewAt, oldNewReset, padBodyFor, melBloomAt, oldNewForce: (x) => { oldNewForced = x; oldNewSentAt = -1e9; applySpaceMode(); },
     start, stop, get running() { return running; },
-    SHORT_PRESENCE, shortPresence, shortPresenceAt, shortPresenceReset, shortPresenceForce, shortRestAt, get shortGate() { return shortGate; }, MOOD_DRIFT, moodDrift, moodDriftPick, moodDriftReset, moodDriftTick, moodChoice, MOODS, MOOD_CHOICES, melVoiceReset, get melVoiceOpened() { return melVoiceOpened; }, FORM, formWeights, formForce: (w) => { formForced = w; }, get formLockSkips() { return formLockSkips; }, widestLeap, answerStatement, formLockHolds, MEL_BUSY, melBusyAt, melBusyReset, melBusyForce: (b) => { melBusyForced = b; }, MEL_GUEST, melodyGestureVoice, melGuestReset, melGuestForce: (off) => { melGuestOff = !!off; }, PCHORUS, pchorus, chorusAmt, PCHORUS_PROCESSOR_SRC, MIRRORS, mirrors, mirrorsAmt, MIRRORS_PROCESSOR_SRC, REWIND, rewind, playRewind, rewindAmt, PAD_FILTER, padFilterHz, get padFilter() { return padFilter; }, PAD_LAB, padLab, padLabSet, padLabScale, PAD_LAB_SILENT, RETURN_BLOCK, RETURN_LOOSE, returnBlockPlan, returnLog, CHANCE_LOOP, chanceLoopNew, chanceLoopEvolve};
+    SHORT_PRESENCE, shortPresence, shortPresenceAt, shortPresenceReset, shortPresenceForce, shortRestAt, get shortGate() { return shortGate; }, MOOD_DRIFT, moodDrift, moodDriftPick, moodDriftReset, moodDriftTick, moodChoice, MOODS, MOOD_CHOICES, melVoiceReset, get melVoiceOpened() { return melVoiceOpened; }, OPENING, opening, openingDeal, openingClash, openingReset, openingForce: (on) => { opening.off = !on; }, FORM, formWeights, formForce: (w) => { formForced = w; }, get formLockSkips() { return formLockSkips; }, widestLeap, answerStatement, formLockHolds, MEL_BUSY, melBusyAt, melBusyReset, melBusyForce: (b) => { melBusyForced = b; }, MEL_GUEST, melodyGestureVoice, melGuestReset, melGuestForce: (off) => { melGuestOff = !!off; }, PCHORUS, pchorus, chorusAmt, PCHORUS_PROCESSOR_SRC, MIRRORS, mirrors, mirrorsAmt, MIRRORS_PROCESSOR_SRC, REWIND, rewind, playRewind, rewindAmt, PAD_FILTER, padFilterHz, get padFilter() { return padFilter; }, PAD_LAB, padLab, padLabSet, padLabScale, PAD_LAB_SILENT, RETURN_BLOCK, RETURN_LOOSE, returnBlockPlan, returnLog, CHANCE_LOOP, chanceLoopNew, chanceLoopEvolve};
 
   // THE IDEAS LAB'S PANEL (Denis, 2026-10-29: first only "LOADING", then
   // "don't play"). The lab used to play this page hidden in a frame, but a
