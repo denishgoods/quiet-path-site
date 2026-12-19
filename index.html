@@ -1298,7 +1298,7 @@ html, body { margin: 0; background: var(--surface-page); color: var(--ink); font
   .stone-screen { pointer-events: none; mix-blend-mode: screen; }   /* the glass is in the stamps themselves */
   .stone-eng { font: 400 11.5px/14px "OCR-B", ui-monospace, Menlo, monospace; letter-spacing: .09em; color: rgba(255,240,224,.72);
                white-space: nowrap; text-shadow: 0 1px 0 rgba(80,30,0,.35); transform: translate(-50%, -50%); pointer-events: none; }
-  .stone-hit { appearance: none; border: 0; padding: 0; margin: 0; background: transparent; cursor: pointer; border-radius: 50%; }
+  .stone-hit { appearance: none; border: 0; padding: 0; margin: 0; background: transparent; cursor: pointer; border-radius: 50%; touch-action: manipulation; }
   /* no ring on the stone's knobs and keys when clicked (Denis 2026-12-03: "what is yellow ring around knobs and
      buttons i click? remove") */
   .stone-hit:focus, .stone-hit:focus-visible { outline: none; }
