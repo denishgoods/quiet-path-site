@@ -2754,7 +2754,9 @@ if (location.hostname === "quiet-path.app") {
       morphHz: 0.02, makeup: 0.417, makeupOld: 0.446,
       cutMul: 1, atkMul: 1, envMul: 0, hold: 1,
       // relSec 8 -> 9.6: the pads' release 20% longer (2026-10-22)
-      sines: { atkSec: 3, relSec: 9.6, floorDb: -70, spreadCents: 1 },
+      // copies / spreadCents / driftCents: each tone a small group of drifting
+      // copies since 2026-12-20 (was two sides 1 c apart; see RETURN COPIES)
+      sines: { atkSec: 3, relSec: 9.6, floorDb: -70, copies: 5, spreadCents: 40, driftCents: 5 },
       named: true,
     },
   };
@@ -9723,12 +9725,35 @@ registerProcessor("demud", DeMud);
     layer.lastNoteDuration = noteDur;
   }
 
-  // A NOTE OF THE RETURN VOICE (see LOOP_VOICES.Return): two sines, one hard
-  // left a half cent flat, one hard right a half cent sharp, through no
-  // filter, under his envelope. The note is HELD for noteDur, as a key is,
+  // A NOTE OF THE RETURN VOICE (see LOOP_VOICES.Return): each tone a small
+  // group of sines (RETURN COPIES below), through no filter, under his
+  // envelope. The note is HELD for noteDur, as a key is,
   // and its 8 s fade comes after, so it overlaps the next note the way his
   // chords did. The Attack and Release knobs leave it alone (his synth's own
   // times); the Note knob sets how long it is held.
+  //
+  // RETURN COPIES (Denis, 2026-12-20: "lets try to build another instrument
+  // for pad that sounds softer", then "3" of four takes of one moment: now /
+  // higher and even / drifting copies / both). On his favourite record (Terekke,
+  // "wav1") every note is a cluster of near-equal lines: in 4 s windows, 6-10
+  // peaks within ~20-50 cents of the note (median ~40), 3 of them within 6 dB
+  // of the loudest -- the edges of notes bleeding in and out of phase, as a
+  // review of the album puts it. Return played each tone as two sines 1 cent
+  // apart: one tone. Now five, spread evenly over 40 cents (each nudged up to a
+  // quarter of a step), each on its own slow wander of up to 5 cents (a new
+  // target every 3-8 s, a half-cosine glide to it), each its own side and
+  // width, levels within 1.5 dB; together the same power as the two were. They
+  // beat against each other, so the tone is never quite the same twice. The
+  // copies' chance is their own (seeded by the note's time and pitch), so the
+  // composer's chance -- and the checks that pin Math.random -- are untouched.
+  // The level check holds them still too (returnCopyPinSet: one pattern per
+  // pitch while it is set), as it holds Math.random: left free, two rounds of
+  // the same chord read up to 0.8 dB apart.
+  let returnCopyPin = null;
+  function returnCopyRandom(t, f) {
+    let s = (((returnCopyPin !== null ? returnCopyPin : Math.floor(t * 1000) * 2654435761)) ^ Math.floor(f * 100)) >>> 0;
+    return () => { s = (s + 0x6D2B79F5) >>> 0; let x = s; x = Math.imul(x ^ (x >>> 15), x | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; };
+  }
   function scheduleSineNote(layer, startTime, noteDur, velScale, V, fadeMul = 1) {
     const S = V.sines, floor = Math.pow(10, S.floorDb / 20), atkSec = S.atkSec * fadeMul, relSec = S.relSec * fadeMul;
     layer.vel = (1 + (Math.random() * 2 - 1) * VEL_SPREAD) * velScale;
@@ -9753,16 +9778,32 @@ registerProcessor("demud", DeMud);
     if (window.__padLog) window.__padLog.push({ t: startTime, layer: layer.name, f: pairHz, hold: noteDur, peak });   // for measuring (checks)
     pairHz.forEach((f) => {
       const tone = audioCtx.createGain(); tone.gain.value = returnSoft(f); tone.connect(pair);
-      [-1, 1].forEach((side) => {
+      // (RETURN COPIES, above)
+      const rnd = returnCopyRandom(startTime, f), n = S.copies, sp = S.spreadCents, dr = S.driftCents;
+      const life = endTime + 0.05 - startTime, step = 0.25;
+      for (let i = 0; i < n; i++) {
         const osc = audioCtx.createOscillator();
         osc.type = "sine";
         osc.frequency.value = f;
-        osc.detune.value = side * S.spreadCents / 2 + layerDetuneCents(layer);
-        const pan = audioCtx.createStereoPanner(); pan.pan.value = side;
-        osc.connect(pan); pan.connect(tone);
+        const base = -sp / 2 + sp * i / (n - 1) + (rnd() * 2 - 1) * sp / (n - 1) / 4 + layerDetuneCents(layer);
+        const pts = Math.max(2, Math.ceil(life / step) + 1), curve = new Float32Array(pts);
+        let cur = (rnd() * 2 - 1) * dr, tgt = (rnd() * 2 - 1) * dr, seg = 0, segLen = (3 + 5 * rnd()) / step;
+        for (let k = 0; k < pts; k++) {
+          if (seg >= segLen) { cur = tgt; tgt = (rnd() * 2 - 1) * dr; seg = 0; segLen = (3 + 5 * rnd()) / step; }
+          curve[k] = base + cur + (tgt - cur) * (0.5 - 0.5 * Math.cos(Math.PI * seg / segLen)); seg++;
+        }
+        // once a block (2.7 ms) is plenty for a wander of a few cents a second
+        // (largest step 0.014 c), and costs the audio thread a third less: 30
+        // tones, 13.6% -> 8.6% of one core, rendered offline (the old two sines
+        // 2.9%). Where a browser lacks the setting it stays per sample.
+        try { osc.detune.automationRate = "k-rate"; } catch (e) {}
+        osc.detune.setValueCurveAtTime(curve, startTime, life);
+        const g = audioCtx.createGain(); g.gain.value = Math.sqrt(2 / n) * Math.pow(10, (rnd() * 2 - 1) * 1.5 / 20);
+        const pan = audioCtx.createStereoPanner(); pan.pan.value = (i % 2 ? 1 : -1) * (0.4 + 0.6 * rnd());
+        osc.connect(g); g.connect(pan); pan.connect(tone);
         osc.start(startTime); osc.stop(endTime + 0.05);
-        nodes.push(osc, pan);
-      });
+        nodes.push(osc, g, pan);
+      }
       nodes.push(tone);
     });
     nodes[2].onended = () => nodes.forEach((n) => { try { n.disconnect(); } catch (e) {} });
@@ -15095,7 +15136,7 @@ registerProcessor("demud", DeMud);
     WAVESET, waveset, ensureWaveset, FREEZE, freeze, ensureFreeze, FFT_SRC, SPECTRAL, SFREEZE, FADELOOP, ssIdeas, CLOUDSEED, CLOUDSEED_PROCESSOR_SRC, cloudseed, csDecay, isSeed, IDEA_PLAN, ideaPlan, ideaPlanPick, ideaPlanTick, ideaPlanForce, ideaAudible, get reverbNetOut() { return reverbNet && reverbNet.output; }, get verbTailNode() { return verbTailNode; }, get verbSrcNode() { return verbSrcNode; }, MASTER, MASTER_PROCESSOR_SRC, masterStage, masterForce, get levelIn() { return levelIn; }, LINE, MOTIF, currentMotif, motifStatement, GROW, growGeneration, growPhrase, growPlant, growStatement, lineWeights, fourthStep, chooseMelodyNote, scheduleMelodyNote, nextChordChange, borrowedTone,
     grainCharacter, grainDensity, nextGrainGap,
     arcIntensity, arcLayerScale, degFreq, degName, refreshLayerPitch,
-    captureFrom, TEMPO, stepDur, MEL_BLOOM, bloomShape, partialEnergy, melBloomForce: (on) => { melBloomForced = on; applySpaceMode(); }, get melVerbSend() { return melVerbSend; }, PAD_BODY, padBodyFold, padBodyForce: (on) => { padBodyForced = on; }, OLD_NEW, oldNew, oldNewAt, oldNewReset, padBodyFor, melBloomAt, oldNewForce: (x) => { oldNewForced = x; oldNewSentAt = -1e9; applySpaceMode(); },
+    captureFrom, TEMPO, stepDur, MEL_BLOOM, bloomShape, partialEnergy, melBloomForce: (on) => { melBloomForced = on; applySpaceMode(); }, get melVerbSend() { return melVerbSend; }, PAD_BODY, padBodyFold, padBodyForce: (on) => { padBodyForced = on; }, OLD_NEW, oldNew, oldNewAt, oldNewReset, padBodyFor, melBloomAt, oldNewForce: (x) => { oldNewForced = x; oldNewSentAt = -1e9; applySpaceMode(); }, returnCopyPinSet: (v) => { returnCopyPin = v; },
     start, stop, get running() { return running; },
     SHORT_PRESENCE, shortPresence, shortPresenceAt, shortPresenceReset, shortPresenceForce, shortRestAt, get shortGate() { return shortGate; }, MOOD_DRIFT, moodDrift, moodDriftPick, moodDriftReset, moodDriftTick, moodChoice, MOODS, MOOD_CHOICES, melVoiceReset, get melVoiceOpened() { return melVoiceOpened; }, HIGH_SOFT, highSoft, JINGLE, jingle, jingleNotes, jinglePlay, jingleStop, jingleForce: (on) => { jingle.off = !on; }, OPENING, opening, openingDeal, openingClash, openingReset, openingForce: (on) => { opening.off = !on; }, FORM, formWeights, formForce: (w) => { formForced = w; }, get formLockSkips() { return formLockSkips; }, widestLeap, answerStatement, formLockHolds, MEL_BUSY, melBusyAt, melBusyReset, melBusyForce: (b) => { melBusyForced = b; }, MEL_GUEST, melodyGestureVoice, melGuestReset, melGuestForce: (off) => { melGuestOff = !!off; }, PCHORUS, pchorus, chorusAmt, PCHORUS_PROCESSOR_SRC, MIRRORS, mirrors, mirrorsAmt, MIRRORS_PROCESSOR_SRC, REWIND, rewind, playRewind, rewindAmt, PAD_FILTER, padFilterHz, get padFilter() { return padFilter; }, PAD_LAB, padLab, padLabSet, padLabClean, padLabScale, PAD_LAB_SILENT, RETURN_BLOCK, RETURN_LOOSE, returnBlockPlan, returnLog, CHANCE_LOOP, chanceLoopNew, chanceLoopEvolve};
 
