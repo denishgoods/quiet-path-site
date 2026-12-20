@@ -1647,11 +1647,9 @@ if (location.hostname === "quiet-path.app") {
         <label for="loopVoice">Pads</label>
         <select id="loopVoice">
           <option value="Wurl">Wurl</option>
-          <option value="Hollow">Hollow</option>
           <option value="Organ">Organ</option>
           <option value="Glass">Glass</option>
           <option value="Vapor">Vapor</option>
-          <option value="Choir">Choir</option>
           <option value="Return">Return</option>
           <option value="drift" selected>Drift (wanders)</option>
         </select>
@@ -2692,6 +2690,9 @@ if (location.hostname === "quiet-path.app") {
   // voices sit within 1 dB of Vapor in the loop bus. Wurl is brought up only
   // half its measured deficit: it decays by design, and matching
   // its average would push its attacks above every other voice's peak.
+  // HOLLOW AND CHOIR DROPPED (Denis, 2026-12-19, his picks in the pad lab's
+  // audition). A choice saved by either name falls back to Drift
+  // (settleVoiceSelects).
   const LOOP_VOICES = {
     // Electric piano, played soft: a strong octave, recessed odds, struck.
     // Quicker attack, deep envelope, decays through the note.
@@ -2700,32 +2701,6 @@ if (location.hostname === "quiet-path.app") {
       b: (k) => Math.pow(k, -1.75) * evenTilt(k, 0.26),
       morphHz: 0.026, makeup: 1.112,
       cutMul: 1.35, atkMul: 0.5, envMul: 1.3, hold: 0.5,
-    },
-    // A stopped pipe — ocarina, pan flute. Hollow because the OCTAVE is
-    // missing, not because the odd harmonics are loud.
-    //
-    // It used to be the clarinet: odd harmonics at -14 / -24 / -34 dB (3rd,
-    // 5th, 7th), 18.5 dB over the evens, 4% of the energy. Denis heard that as
-    // "terrible, noisy" — the same thing he called "overdriven" when all the
-    // voices sat at -8 dB odd/even, which only recessing the odd partials
-    // fixed. The 5th and 7th are the reedy, nasal ones. Now: a soft twelfth
-    // (h3 -27 dB) and nothing nasal (h5 -43, h7 -56), odd energy -26.4 dB in
-    // total — Wurl carries -28.3 and Glass -23.2, which he hears as warm — and
-    // the evens lower still (h2 -40 dB), so the hollowness survives. Above h6
-    // it is -71 dB, the cleanest in the set. Both parities fall monotonically;
-    // the even tail used to fall as k^-1.5 and left a shelf from h10 to h24.
-    "Hollow": {
-      a: (k) => (k % 2 ? ({ 1: 1, 3: 0.030, 5: 0.004 })[k] || 0.030 * Math.pow(k / 3, -4)
-                       : 0.008 * Math.pow(k / 2, -2.5)),
-      b: (k) => (k % 2 ? ({ 1: 1, 3: 0.045, 5: 0.007 })[k] || 0.045 * Math.pow(k / 3, -4)
-                       : 0.010 * Math.pow(k / 2, -2.5)),
-      // was 0.864. Odd harmonics in phase with the fundamental flatten the
-      // waveform's peaks, so once PeriodicWave normalises the peak, taking them
-      // out lowers the RMS: the new table measured 1.20 dB quieter over a whole
-      // note at the band output. Put back, so the balance matched at the master
-      // when these voices were built still holds.
-      morphHz: 0.021, makeup: 0.992,
-      cutMul: 1.1, atkMul: 0.8, envMul: 0.8, hold: 0.85,
     },
     // Drawbars on the octave feet: 8', 4', 2', 1'. Octaves only, so it is the
     // warmest voice here AND the brightest-reading one (centroid ~1.6 x f0).
@@ -2753,16 +2728,6 @@ if (location.hostname === "quiet-path.app") {
       b: (k, f0) => Math.pow(k, -2.35) * evenTilt(k, 0.50) * (0.45 + 0.65 * wtFormant(k, f0, 690, 190) + 0.42 * wtFormant(k, f0, 1850, 400)),
       morphHz: 0.023, makeup: 0.980,
       cutMul: 1, atkMul: 1, envMul: 1, hold: 1,   // Denis's lab pad: untouched
-    },
-    // A choir on "oh" (450 / 850 Hz), morphing to "oo" (320 / 800). Vapor
-    // sings "ah"; on "oo" the two measured 1.9 dB apart, on "oh" 4.8. The
-    // slowest attack in the set — a choir swells in.
-    "Choir": {
-      fixedFormant: true,
-      a: (k, f0) => Math.pow(k, -2.0) * evenTilt(k, 0.5) * (0.35 + 0.8 * wtFormant(k, f0, 320, 110) + 0.45 * wtFormant(k, f0, 800, 220)),
-      b: (k, f0) => Math.pow(k, -2.0) * evenTilt(k, 0.5) * (0.30 + 1.1 * wtFormant(k, f0, 450, 140) + 0.45 * wtFormant(k, f0, 850, 220)),
-      morphHz: 0.019, makeup: 0.980,   // matched at the master
-      cutMul: 1.15, atkMul: 1.6, envMul: 0.7, hold: 1,
     },
     // Denis's own synth, from the Ableton set he loves (2026-10-20: "it has to
     // be new voice"). Operator as his .als has it: one sine (WaveForm 0), its
@@ -2849,17 +2814,31 @@ if (location.hostname === "quiet-path.app") {
   // Building a table is not free, and a fixed-formant voice needs a different
   // one per note. There are only a couple of dozen distinct pitches in play,
   // so cache by voice + frame + rounded frequency and they are all built once.
+  //
+  // A PAD'S OVERTONES FADE OUT ABOVE A4 (Denis, 2026-12-19: "we need to analize
+  // the rest of pads ... and fix too hight sound once again"). Each kept pad
+  // recorded alone in the Cloud space, 75 s, ear-weighted: the loudest single
+  // tone over 700 Hz against the whole pad (9 moments in 10) was -32 dB on
+  // Wurl, -29 on Vapor, -45 on Return, but -10 to -12 on Glass, and over 1 kHz
+  // -18 to -22 on Organ (Glass -29) -- against -23 and -36 on his own Self-heal
+  // track. Those are single overtones an octave or two over the notes, and a
+  // lone high tone with nothing around it is what reads as piercing. So every
+  // overtone falls 12 dB an octave from A4 on top of its voice's own slope,
+  // by the pitch that SOUNDS (fPlay, after PAD_BODY's octave), not its number:
+  // low notes keep their drawbars and their air.
+  const PAD_HIGH = { fromHz: 440, dbPerOct: 12 };
+  const padHigh = (f) => (f > PAD_HIGH.fromHz ? Math.pow(10, -PAD_HIGH.dbPerOct * Math.log2(f / PAD_HIGH.fromHz) / 20) : 1);
   const wtCache = new Map();
-  function getWave(voiceName, frame, f0) {
+  function getWave(voiceName, frame, f0, fPlay = f0) {
     const v = LOOP_VOICES[voiceName];
     const nH = Math.max(1, Math.min(WT_HARMONICS, loopHarm()));
-    const key = voiceName + "|" + frame + "|" + (v.fixedFormant ? Math.round(f0) : 0) + "|" + nH;
+    const key = voiceName + "|" + frame + "|" + (v.fixedFormant ? Math.round(f0) : 0) + "|" + nH + "|" + Math.round(12 * Math.log2(fPlay / 440));
     let w = wtCache.get(key);
     if (w) return w;
     const n = WT_HARMONICS;
     const real = new Float32Array(n + 1), imag = new Float32Array(n + 1);
     const fn = v[frame];
-    for (let k = 1; k <= nH; k++) imag[k] = fn(k, f0) || 0;
+    for (let k = 1; k <= nH; k++) imag[k] = (fn(k, f0) || 0) * padHigh(k * fPlay);
     w = audioCtx.createPeriodicWave(real, imag);   // normalised to peak 1 for us
     wtCache.set(key, w);
     return w;
@@ -2898,9 +2877,11 @@ if (location.hostname === "quiet-path.app") {
     { name: "Felt piano",   gain: 0.95, makeup: 0.788, attack: 0.018, ring: [3.5, 6.5], cutoffMul: 2.6, cutoffEnd: 1.0,
       noise: 0.07, noiseHz: 700, noiseQ: 1.0, noiseDecay: 0.035,
       partials: [{m:1,g:1,d:1},{m:2,g:0.28,d:0.55},{m:3,g:0.10,d:0.35},{m:4,g:0.04,d:0.22}] },
-    { name: "Glass",        gain: 0.88, makeup: 0.955, attack: 0.250, ring: [4.0, 7.5], cutoffMul: 2.2, cutoffEnd: 1.0,
-      noise: 0.00, noiseHz: 2400, noiseQ: 3.0, noiseDecay: 0.020,
-      partials: [{m:1,g:1,d:1},{m:3,g:0.10,d:0.50},{m:5,g:0.03,d:0.30}] },
+    // GLASS WAS HERE, dropped 2026-12-19 (Denis: "sometimes very high notes",
+    // "like metallic. maybe it's just the instrument", then "drop glass at
+    // all"): a near-bare tone swelling in over 250 ms and ringing 4-7.5 s, 3-6 dB
+    // louder than the other eight on high notes -- in the Cloud space it read as
+    // a shrill pad. (The PADS' voice called Glass is another sound, and stays.)
     { name: "Marimba",      gain: 1.05, makeup: 1.155, attack: 0.004, ring: [1.2, 2.4], cutoffMul: 4.5, cutoffEnd: 1.3,
       noise: 0.14, noiseHz: 1100, noiseQ: 1.4, noiseDecay: 0.024,
       partials: [{m:1,g:1,d:1},{m:4.0,g:0.22,d:0.35},{m:9.8,g:0.05,d:0.20}] },
@@ -4108,7 +4089,7 @@ if (location.hostname === "quiet-path.app") {
     const sect = sectionGainDb(SECTION.shortDrop[i], t);
     if (sect < 0.05) return;                            // gone for this breakdown
     if (window.__shortLog) window.__shortLog.push(t);  // checks: when the loops spoke (FORM lock)
-    const level = SHORT_LOOPS.trim * V.gain * (V.makeup || 1) * Math.pow(261.63 / f, 0.5) * ev.vel
+    const level = SHORT_LOOPS.trim * V.gain * (V.makeup || 1) * Math.pow(261.63 / f, 0.5) * highSoft(f) * ev.vel
                 * (1 - moodOf(DENSITY.loops.dim, dl) * 0.4 * (1 - act)) * (0.85 + Math.random() * 0.3) * sect
                 * loopSwellAt("short:" + i, t);                   // its own slow swell (LOOP_SWELL)
     const strike = (hz, when, lvl, rng) => {
@@ -5269,8 +5250,28 @@ if (location.hostname === "quiet-path.app") {
     if (o.restart && running) {
       const at = audioCtx.currentTime + 0.05;
       layers.forEach((L) => { if (L.kind !== "noise") L.nextNoteTime = at; });
-      returnNext = at; chancePass = at; chanceIdx = 0;
+      returnNext = at; chancePass = at; chanceIdx = 0; chanceFresh = true;
     }
+  }
+  // THE AUDITION'S CLEAN SLATE (pad-lab.html only; Denis, 2026-12-19: "load pads
+  // into pads lab and let's make audition of it"). The Cloud's tail is 30 s, so
+  // one pad would be heard through the last: the output closes over `sec`, the
+  // reverb forgets in a moment (its decay at its shortest), then both come back.
+  let padLabCleaning = 0;
+  function padLabClean(sec, done) {
+    if (!PAD_LAB || !audioCtx || !fadeGain) return;
+    const mine = ++padLabCleaning, now = audioCtx.currentTime, g = fadeGain.gain, v = g.value;
+    g.cancelScheduledValues(0); g.setValueAtTime(v, now); g.linearRampToValueAtTime(0.0001, now + sec);
+    setTimeout(() => { if (mine === padLabCleaning && reverbNet) reverbNet.setParams({ decaySec: 0.15 }); }, sec * 1000);
+    setTimeout(() => {
+      if (mine !== padLabCleaning) return;
+      if (reverbNet) reverbNet.setParams({ decaySec: verbDecaySec(decayAmt()) });
+      const t = audioCtx.currentTime;
+      // the Cloud's slow entrance at Play would hold the first pad back
+      if (isCloud() && cloudVerb) { const c = cloudVerb.cloudOut.gain; c.cancelScheduledValues(0); c.setValueAtTime(CLOUD_SPACE.wet, t); }
+      g.cancelScheduledValues(0); g.setValueAtTime(0.0001, t); g.linearRampToValueAtTime(1, t + 0.15);
+      if (done) done();
+    }, sec * 1000 + 1500);
   }
   // THE IDEAS LAB (ideas-lab.html; Denis, 2026-10-29, picking five ideas from
   // a list of sound-design methods: "can we build all 5 but first as a test
@@ -9574,8 +9575,8 @@ registerProcessor("demud", DeMud);
       // most of what makes a wavetable pad sound wide rather than thin.
       const vName = layerVoiceName(layer, startTime);
       const voice = LOOP_VOICES[vName];
-      const waveA = getWave(vName, "a", layer.freq);
-      const waveB = getWave(vName, "b", layer.freq);
+      const waveA = getWave(vName, "a", layer.freq, noteFreq);
+      const waveB = getWave(vName, "b", layer.freq, noteFreq);
 
       const N = Math.max(1, unisonCount());
       // The lab's detune exactly, on every layer. A per-layer multiplier used
@@ -9750,16 +9751,20 @@ registerProcessor("demud", DeMud);
     const both = [layer.freq, returnPartner(layer, startTime)], fold = padBodyFold(Math.max(...both), low);   // (PAD_BODY)
     const pairHz = both.map((f) => justFreq(f, startTime, startTime + noteDur, 1) * fold);
     if (window.__padLog) window.__padLog.push({ t: startTime, layer: layer.name, f: pairHz, hold: noteDur, peak });   // for measuring (checks)
-    pairHz.forEach((f) => [-1, 1].forEach((side) => {
-      const osc = audioCtx.createOscillator();
-      osc.type = "sine";
-      osc.frequency.value = f;
-      osc.detune.value = side * S.spreadCents / 2 + layerDetuneCents(layer);
-      const pan = audioCtx.createStereoPanner(); pan.pan.value = side;
-      osc.connect(pan); pan.connect(pair);
-      osc.start(startTime); osc.stop(endTime + 0.05);
-      nodes.push(osc, pan);
-    }));
+    pairHz.forEach((f) => {
+      const tone = audioCtx.createGain(); tone.gain.value = returnSoft(f); tone.connect(pair);
+      [-1, 1].forEach((side) => {
+        const osc = audioCtx.createOscillator();
+        osc.type = "sine";
+        osc.frequency.value = f;
+        osc.detune.value = side * S.spreadCents / 2 + layerDetuneCents(layer);
+        const pan = audioCtx.createStereoPanner(); pan.pan.value = side;
+        osc.connect(pan); pan.connect(tone);
+        osc.start(startTime); osc.stop(endTime + 0.05);
+        nodes.push(osc, pan);
+      });
+      nodes.push(tone);
+    });
     nodes[2].onended = () => nodes.forEach((n) => { try { n.disconnect(); } catch (e) {} });
     layer.lastNoteDuration = noteDur;
   }
@@ -9777,6 +9782,24 @@ registerProcessor("demud", DeMud);
   // chord at t, and with none in reach the layer doubles its own note at the
   // octave like the others -- a key note outside the chord would sound
   // against it from the start.
+  // UP ONLY WHILE IT STAYS IN HIS REGISTER (2026-12-19). It went up from
+  // anything under 300 Hz, so C4 and D4 were doubled at C5 and D5, over his
+  // top note (G4, 392 Hz): in the pads' higher register (OLD_NEW) that bare
+  // sine was the loudest thing in the pad, 4-7 dB under all of it together,
+  // where the same tone on the other pads sits 19-26 under. Now those double
+  // an octave down, as the low register already had them.
+  const RETURN_TOP_HZ = 400;
+  // ITS TOP NOTES SOFTER (Denis, 2026-12-20: an "unpleasant hum buzz", and of
+  // five takes of one moment he named the pad alone, dry: "3. make hight
+  // softer"). That take holds nothing over 420 Hz, so the high in it is the
+  // notes themselves, C4 to G4: each note's octave partner is as loud as the
+  // note, and no filter dims it as the other voices' do. 250-420 Hz against
+  // 125-250, ear-weighted, 52 s of the same notes, dry: Return -1.7 dB, Organ
+  // -10.2, Wurl -15.0, Glass -15.6, Vapor -19.8. 18 dB an octave from F#3 puts
+  // Return at -9.6 (C4 9 dB down, D4 12, G4 19.5). The makeup stays: the pad's
+  // own power falls 0.3 dB, and the rest of the mix moves 1.7 dB at most.
+  const RETURN_SOFT = { fromHz: 185, dbPerOct: 18 };
+  const returnSoft = (f) => (f > RETURN_SOFT.fromHz ? Math.pow(10, -RETURN_SOFT.dbPerOct * Math.log2(f / RETURN_SOFT.fromHz) / 20) : 1);
   function returnPartner(layer, t) {
     const tone = layers.filter((l) => l.kind !== "noise" && !l.second);
     const i = tone.findIndex((l) => l === layer || l.id === layer.id);
@@ -9790,7 +9813,7 @@ registerProcessor("demud", DeMud);
       }
       if (best) return best.f;
     }
-    return layer.freq < 300 ? layer.freq * 2 : layer.freq / 2;
+    return layer.freq * 2 <= RETURN_TOP_HZ ? layer.freq * 2 : layer.freq / 2;
   }
 
   // ...AND HIS BLOCKS. His clips started all three tracks together (each
@@ -9935,10 +9958,14 @@ registerProcessor("demud", DeMud);
   const nextEvolve = () => CHANCE_LOOP.evolveEvery[0]
     + Math.floor(Math.random() * (CHANCE_LOOP.evolveEvery[1] - CHANCE_LOOP.evolveEvery[0] + 1));
   const padLabClip = () => PAD_LAB && padLab.clipOn && padLab.clip.length > 0;
-  let chancePass = 0, chanceIdx = 0;
+  // fresh: restarted, nothing of it played yet. In a hidden tab the scheduler
+  // wakes once a second, so the first chord was already "left behind" and was
+  // dropped (2026-12-19): a fresh pass starts when the scheduler gets to it.
+  let chancePass = 0, chanceIdx = 0, chanceFresh = false;
   function chanceTick(now, ahead) {
     const beat = 60 / padLab.bpm, clip = padLab.clip;
     if (chancePass < now - CATCHUP_LIMIT_SEC - CHANCE_LOOP.beats * beat) { chancePass = now + 0.05; chanceIdx = 0; }
+    if (chanceFresh) { chancePass = Math.max(chancePass, now + 0.03); chanceFresh = false; }
     for (;;) {
       if (chanceIdx >= clip.length) {
         chancePass += CHANCE_LOOP.beats * beat; chanceIdx = 0;
@@ -9972,6 +9999,13 @@ registerProcessor("demud", DeMud);
   // asymmetric set carried an expected +0.12 degrees per note, which is a
   // systematic upward drift — over a few minutes the melody creeps into the
   // top of its range and stays there.
+  // HIGH NOTES SIT BACK (Denis, 2026-12-19: "make 2", after a single high note
+  // rang almost as loud as the whole mix). Both parts already lose 3 dB an
+  // octave going up (the square root in their levels); above fromHz they now
+  // lose dbPerOct more: A4 as before, D5 -2.5, G5 -5, A5 -6 dB.
+  const HIGH_SOFT = { fromHz: 440, dbPerOct: 6 };
+  const highSoft = (f) => (f > HIGH_SOFT.fromHz ? Math.pow(10, -HIGH_SOFT.dbPerOct * Math.log2(f / HIGH_SOFT.fromHz) / 20) : 1);
+
   function walkStep() {
     const r = Math.random();
     if (r < 0.29) return  1;
@@ -10245,7 +10279,7 @@ registerProcessor("demud", DeMud);
   // A struck note: soft attack, long exponential decay, upper partials
   // decaying faster than the fundamental — which is how struck instruments
   // actually behave, and what stops this reading as another pad.
-  // "Drift" rotates through the ten voices on a slow cycle, in keeping with
+  // "Drift" rotates through the voices on a slow cycle, in keeping with
   // everything else here; otherwise the chosen one is held.
   function currentMelodyVoice(atTime) {
     const v = melInstSelect ? melInstSelect.value : "Kalimba";
@@ -10335,14 +10369,13 @@ registerProcessor("demud", DeMud);
   }
 
   // THE MELODY BLOOMS (Denis, 2026-11-13, "do ... 3"). Seven of the nine
-  // melody voices reached full level in 2-18 ms: a mallet or a pluck. Every
+  // melody voices of the time reached full level in 2-18 ms: a mallet or a pluck. Every
   // sound in his Ableton set swells in. Rise time is what the ear goes by
   // between "struck" and "bowed" (Cutting & Rosner 1974, plucked vs bowed
   // strings), and a slow-rising sound is heard to start 50-100 ms after it
   // physically does (perceptual attack time, Gordon 1987), so the onset
   // softens without the line falling behind its time.
-  //   attack   each partial rises over 160 ms -- Glass's own 250 ms is the
-  //            softest voice he already had -- but never over more than half
+  //   attack   each partial rises over 160 ms (Glass, since dropped, took 250) but never over more than half
   //            of its own ring, so the short voices (the stick rings 0.3 s)
   //            still have a body after the rise
   //   noise    the mallet's contact noise is gone: a click before a swell
@@ -10986,7 +11019,7 @@ registerProcessor("demud", DeMud);
       // brightness whatever register the walk has drifted into.
       // High notes are quieter, as on a real instrument, and our hearing is far
       // more sensitive up there — without this the top of the range jumps out.
-      const levelScale = Math.pow(MELODY.refFreq / f, 0.5);
+      const levelScale = Math.pow(MELODY.refFreq / f, 0.5) * highSoft(f);
       // Higher notes also open a little more slowly, so they bloom instead of
       // pinging — scaled off the voice's own attack rather than a fixed value.
       const attack = V.attack * (1 + 0.5 * (plan.index / (MELODY.scale.length - 1)));
@@ -13089,7 +13122,7 @@ registerProcessor("demud", DeMud);
   //   checks/node/help.js holds both.
   const CONTROL_NOTES = {
     mood: "Picks the set of chords everything plays: Dark, Grey or Bright. Drift moves between the three every 10-20 min.",
-    loopVoice: "Picks the sound of the pads, the long held layers: Wurl, Hollow, Organ, Glass, Vapor, Choir or Return. Drift changes it slowly, among all but Return.",
+    loopVoice: "Picks the sound of the pads, the long held layers: Wurl, Organ, Glass, Vapor or Return. Drift changes it slowly, among all but Return.",
     shortVoice: "Picks the sound of the short 1-2 second figures.",
     melInst: "Picks the sound of the single notes on top.",
     melLine: "Picks how the melody moves to its next note: walk, fourths, enclose, guide or superim. Auto switches between them as it goes.",
@@ -15043,7 +15076,7 @@ registerProcessor("demud", DeMud);
     tapeDrop, tapeSnag,
     get dropCount() { return dropCount; },
     get snagCount() { return snagCount; },
-    LOOP_VOICES, LOOP_DRIFT_NAMES, loopVoiceName, shortVoiceName, driftVoiceIndex, getWave, wtCache, scheduleNote,
+    LOOP_VOICES, LOOP_DRIFT_NAMES, loopVoiceName, shortVoiceName, driftVoiceIndex, getWave, PAD_HIGH, padHigh, RETURN_SOFT, returnSoft, wtCache, scheduleNote,
     PAD_NOTES,
     arpRateAt, arpPattern, ARP_PATTERNS, arpOctaveShift, attachTremolo,
     ARP_CENT_STEPS, ARP_CENT_STEP, ARP_OCT_MAX_SEC,
@@ -15064,7 +15097,7 @@ registerProcessor("demud", DeMud);
     arcIntensity, arcLayerScale, degFreq, degName, refreshLayerPitch,
     captureFrom, TEMPO, stepDur, MEL_BLOOM, bloomShape, partialEnergy, melBloomForce: (on) => { melBloomForced = on; applySpaceMode(); }, get melVerbSend() { return melVerbSend; }, PAD_BODY, padBodyFold, padBodyForce: (on) => { padBodyForced = on; }, OLD_NEW, oldNew, oldNewAt, oldNewReset, padBodyFor, melBloomAt, oldNewForce: (x) => { oldNewForced = x; oldNewSentAt = -1e9; applySpaceMode(); },
     start, stop, get running() { return running; },
-    SHORT_PRESENCE, shortPresence, shortPresenceAt, shortPresenceReset, shortPresenceForce, shortRestAt, get shortGate() { return shortGate; }, MOOD_DRIFT, moodDrift, moodDriftPick, moodDriftReset, moodDriftTick, moodChoice, MOODS, MOOD_CHOICES, melVoiceReset, get melVoiceOpened() { return melVoiceOpened; }, JINGLE, jingle, jingleNotes, jinglePlay, jingleStop, jingleForce: (on) => { jingle.off = !on; }, OPENING, opening, openingDeal, openingClash, openingReset, openingForce: (on) => { opening.off = !on; }, FORM, formWeights, formForce: (w) => { formForced = w; }, get formLockSkips() { return formLockSkips; }, widestLeap, answerStatement, formLockHolds, MEL_BUSY, melBusyAt, melBusyReset, melBusyForce: (b) => { melBusyForced = b; }, MEL_GUEST, melodyGestureVoice, melGuestReset, melGuestForce: (off) => { melGuestOff = !!off; }, PCHORUS, pchorus, chorusAmt, PCHORUS_PROCESSOR_SRC, MIRRORS, mirrors, mirrorsAmt, MIRRORS_PROCESSOR_SRC, REWIND, rewind, playRewind, rewindAmt, PAD_FILTER, padFilterHz, get padFilter() { return padFilter; }, PAD_LAB, padLab, padLabSet, padLabScale, PAD_LAB_SILENT, RETURN_BLOCK, RETURN_LOOSE, returnBlockPlan, returnLog, CHANCE_LOOP, chanceLoopNew, chanceLoopEvolve};
+    SHORT_PRESENCE, shortPresence, shortPresenceAt, shortPresenceReset, shortPresenceForce, shortRestAt, get shortGate() { return shortGate; }, MOOD_DRIFT, moodDrift, moodDriftPick, moodDriftReset, moodDriftTick, moodChoice, MOODS, MOOD_CHOICES, melVoiceReset, get melVoiceOpened() { return melVoiceOpened; }, HIGH_SOFT, highSoft, JINGLE, jingle, jingleNotes, jinglePlay, jingleStop, jingleForce: (on) => { jingle.off = !on; }, OPENING, opening, openingDeal, openingClash, openingReset, openingForce: (on) => { opening.off = !on; }, FORM, formWeights, formForce: (w) => { formForced = w; }, get formLockSkips() { return formLockSkips; }, widestLeap, answerStatement, formLockHolds, MEL_BUSY, melBusyAt, melBusyReset, melBusyForce: (b) => { melBusyForced = b; }, MEL_GUEST, melodyGestureVoice, melGuestReset, melGuestForce: (off) => { melGuestOff = !!off; }, PCHORUS, pchorus, chorusAmt, PCHORUS_PROCESSOR_SRC, MIRRORS, mirrors, mirrorsAmt, MIRRORS_PROCESSOR_SRC, REWIND, rewind, playRewind, rewindAmt, PAD_FILTER, padFilterHz, get padFilter() { return padFilter; }, PAD_LAB, padLab, padLabSet, padLabClean, padLabScale, PAD_LAB_SILENT, RETURN_BLOCK, RETURN_LOOSE, returnBlockPlan, returnLog, CHANCE_LOOP, chanceLoopNew, chanceLoopEvolve};
 
   // THE IDEAS LAB'S PANEL (Denis, 2026-10-29: first only "LOADING", then
   // "don't play"). The lab used to play this page hidden in a frame, but a
