@@ -1277,12 +1277,25 @@ html, body { margin: 0; background: var(--surface-page); color: var(--ink); font
   .stone-stage { position: absolute; left: 0; top: 0; width: 1536px; height: 1024px; transform-origin: 0 0; }
   .stone-stage > * { position: absolute; }
   .stone-plate { left: 0; top: 0; width: 1536px; height: 1024px; filter: brightness(1.02) saturate(1.08); user-select: none; -webkit-user-drag: none; }
-  .stone-plate.hi { opacity: 0; }
   .stone-plate.lift { filter: brightness(1.12) saturate(1.08); }   /* the light stone's, in place of a rendered brighter one */
-  .stone-tape { pointer-events: none; background-repeat: no-repeat; filter: brightness(1.02) saturate(1.08); }
-  .stone-tape.hi { opacity: 0; }
-  .stone-stage.playing .stone-tape.hi { animation: stone-breath 6s ease-in-out infinite; }
-  .stone-stage.playing .stone-plate.hi { animation: stone-breath 6s ease-in-out infinite; }
+  .stone-tape { pointer-events: none; background-repeat: no-repeat; filter: brightness(1.02) saturate(1.08);
+                /* its edges melt into the plate, each side as wide as the running tape leaves room for (measured over
+                   the 24 frames; Denis, 2026-12-24: "feather the mask a bit because it's still tiny bit visible"),
+                   on a smooth curve; the outer 2 px (a hairline of the next frame in the sheet) go */
+                --fl: 70px; --fr: 34px; --ft: 20px; --fb: 70px;
+                --m1: linear-gradient(90deg, transparent calc(2px + 0 * var(--fl)), rgba(0,0,0,.16) calc(2px + 0.25 * var(--fl)), rgba(0,0,0,.5) calc(2px + 0.5 * var(--fl)), rgba(0,0,0,.84) calc(2px + 0.75 * var(--fl)), #000 calc(2px + 1 * var(--fl)),
+                      #000 calc(100% - 2px - 1 * var(--fr)), rgba(0,0,0,.84) calc(100% - 2px - 0.75 * var(--fr)), rgba(0,0,0,.5) calc(100% - 2px - 0.5 * var(--fr)), rgba(0,0,0,.16) calc(100% - 2px - 0.25 * var(--fr)), transparent calc(100% - 2px - 0 * var(--fr)));
+                --m2: linear-gradient(180deg, transparent calc(2px + 0 * var(--ft)), rgba(0,0,0,.16) calc(2px + 0.25 * var(--ft)), rgba(0,0,0,.5) calc(2px + 0.5 * var(--ft)), rgba(0,0,0,.84) calc(2px + 0.75 * var(--ft)), #000 calc(2px + 1 * var(--ft)),
+                      #000 calc(100% - 2px - 1 * var(--fb)), rgba(0,0,0,.84) calc(100% - 2px - 0.75 * var(--fb)), rgba(0,0,0,.5) calc(100% - 2px - 0.5 * var(--fb)), rgba(0,0,0,.16) calc(100% - 2px - 0.25 * var(--fb)), transparent calc(100% - 2px - 0 * var(--fb)));
+                -webkit-mask-image: var(--m1), var(--m2); mask-image: var(--m1), var(--m2);
+                -webkit-mask-composite: source-in; mask-composite: intersect; }
+  .stone-phone .stone-tape { --fl: 70px; --fr: 24px; --ft: 24px; --fb: 34px; }
+  /* the brighter stone and its reels fade as ONE layer. Each fading on its own laid the glow on twice over the
+     reels' box (70% of it there, 45% around it, at the top of a breath), and the box's edge showed (Denis,
+     2026-12-24: "There is a visible border between static render and the tape loop area") */
+  .stone-breath { left: 0; top: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; }
+  .stone-breath > * { position: absolute; }
+  .stone-stage.playing .stone-breath { animation: stone-breath 6s ease-in-out infinite; }
   @keyframes stone-breath { 0%, 100% { opacity: 0; } 50% { opacity: .45; } }
   .stone-plate.off { opacity: 0; transition: opacity 1.2s ease; }
   .stone-stage:not(.playing) .stone-plate.off { opacity: 1; }
@@ -4513,9 +4526,10 @@ if (location.hostname === "quiet-path.app") {
     // or running text"); the author stays, and the list saved with a recording
     // still names each licence, for when he uploads one.
     $("fieldCreditText").textContent = `field / ${FIELD_CAT_NAMES[it.c]} / ${it.t} / ${it.by}`;
+    screenRun.marks = marksFor(it.id);
     screenRun.t0 = performance.now();
   }
-  const screenRun = { t0: 0 };
+  const screenRun = { t0: 0, marks: "" };
   function banCurrentField() {
     const it = field.cur && field.cur.item;
     if (!it) return;
@@ -12231,14 +12245,20 @@ registerProcessor("demud", DeMud);
     ["╬", "#.# ### ... ### #.#"],
   ];
   SCREEN_MARKS.forEach(([, dots], i) => { GLYPHS3[String.fromCharCode(0xE000 + i)] = dots.split(" "); });
-  // eight of them, each changing on its own about three times a second; their own
-  // chance, so the music's Math.random is untouched
-  const screenMarks = { cells: Array.from({ length: 8 }, (_, i) => (i * 13) % SCREEN_MARKS.length), seed: 20261224 };
-  function marksNow() {
-    const chance = () => (screenMarks.seed = (Math.imul(screenMarks.seed, 1664525) + 1013904223) >>> 0) / 4294967296;
-    screenMarks.cells = screenMarks.cells.map((c) => (chance() < 0.3
-      ? (c + 1 + Math.floor(chance() * (SCREEN_MARKS.length - 1))) % SCREEN_MARKS.length : c));
-    return screenMarks.cells.map((c) => String.fromCharCode(0xE000 + c)).join("");
+  // Eight of them, all different, standing still in the line like its letters
+  // (Denis, 2026-12-24: "Symbols should not be animated, they should static and
+  // behave as regular letters"). Dealt from the recording's own id, so each
+  // recording has its own eight and the music's Math.random is untouched.
+  function marksFor(id) {
+    let seed = 2166136261;
+    for (const ch of id) seed = Math.imul(seed ^ ch.charCodeAt(0), 16777619) >>> 0;
+    const left = SCREEN_MARKS.map((_, i) => i);
+    let out = "";
+    for (let k = 0; k < 8; k++) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      out += String.fromCharCode(0xE000 + left.splice(Math.floor((seed / 4294967296) * left.length), 1)[0]);
+    }
+    return out;
   }
 
   const screenText = (t) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
@@ -12392,7 +12412,9 @@ registerProcessor("demud", DeMud);
     };
     let tapeF = 0, tapeAt = 0;
     const tapeStep = () => { tapeF = (tapeF + 1) % T.frames; tLo.style.backgroundPosition = tHi.style.backgroundPosition = `${-(tapeF % TCOLS) * TW}px ${-Math.floor(tapeF / TCOLS) * TH}px`; };
-    st.append(plate("stone-plate", D.low), tLo, plate(D.high ? "stone-plate hi" : "stone-plate hi lift", D.high || D.low), tHi, plate("stone-plate off", D.off));
+    const breath = el("div", "stone-breath");
+    breath.append(plate(D.high ? "stone-plate hi" : "stone-plate hi lift", D.high || D.low), tHi);
+    st.append(plate("stone-plate", D.low), tLo, breath, plate("stone-plate off", D.off));
     // the entrance: once the plates and the wide background have loaded, the black lifts and the stone
     // grows from 90% to 100% over 3 s, ease-out expo (onload, not decode(): decode never settles in a
     // hidden window)
@@ -12786,7 +12808,7 @@ registerProcessor("demud", DeMud);
       else if (running && !$("fieldCredit").hidden) {
         // the last " / ", the one before the author, is his symbols
         const said = $("fieldCreditText").textContent, cut = said.lastIndexOf(" / ");
-        const msg = said.slice(0, cut) + " " + marksNow() + " " + said.slice(cut + 3), win = Math.floor(COLS / 4), cells = msg.length + win;
+        const msg = said.slice(0, cut) + " " + screenRun.marks + " " + said.slice(cut + 3), win = Math.floor(COLS / 4), cells = msg.length + win;
         const step = Math.floor(((ms - screenRun.t0) / 1000) * SCREEN.runRate) % cells;
         put((" ".repeat(win) + msg + " ".repeat(win)).substr(step, win + 1), 1, 7);
       } else put(doing || "", 1, 7);
