@@ -2848,7 +2848,7 @@ if (location.hostname === "quiet-path.app") {
   // Pad resonance and air are knobs now (Loop group): loopQ, loopAir.
 
   // ---- Melody voices ------------------------------------------------------
-  // Ten struck timbres. What separates them is not the waveform — every
+  // What separates them is not the waveform — every
   // partial here is a sine — but four things:
   //   PARTIAL RATIOS   harmonic (1,2,3) reads as string or voice; stretched
   //                    ratios read as metal; 1:4:10 is the bar-percussion
@@ -2896,16 +2896,38 @@ if (location.hostname === "quiet-path.app") {
     { name: "Soft mallet",  gain: 0.98, makeup: 0.906, attack: 0.008, ring: [4.0, 7.0], cutoffMul: 3.0, cutoffEnd: 1.0,
       noise: 0.05, noiseHz: 900, noiseQ: 1.2, noiseDecay: 0.030,
       partials: [{m:1,g:1,d:1},{m:4,g:0.16,d:0.40},{m:10,g:0.035,d:0.20}] },
+    // MOSS, DUSK KEYS AND HAZE (Denis, 2026-12-24: "make 5 more candidates .
+    // soft hazy warm voices", then, of the five in melody-lab.html, "moss haze
+    // and dusk"). The voices above are one bare tone per partial; on his
+    // favourite record every note is a small group of near-equal tones, and
+    // these are built that way: 3 to 5 copies a few cents apart, so a held note
+    // moves by 4 dB where the others stand still (0.1 dB). Moss is a felt touch,
+    // Dusk keys a soft electric piano, Haze a slow swell. The octave carries the
+    // colour, the 3rd stays 28 dB or more under. Their makeup matches the whole
+    // tune's loudness to the median of the others, both struck and swelling.
+    { name: "Moss",         gain: 1.00, makeup: 0.978, attack: 0.014, ring: [2.2, 3.8], cutoffMul: 2.0, cutoffEnd: 0.9,
+      noise: 0.03, noiseHz: 350, noiseQ: 0.7, noiseDecay: 0.060,
+      partials: [{m:0.9962,g:0.40,d:1},{m:1,g:0.80,d:0.80},{m:1.0040,g:0.40,d:0.93},{m:1.9970,g:0.18,d:0.50},{m:2.0036,g:0.12,d:0.42},{m:3,g:0.03,d:0.25}] },
+    { name: "Dusk keys",    gain: 1.00, makeup: 0.715, attack: 0.030, ring: [3.6, 6.2], cutoffMul: 3.2, cutoffEnd: 1.0,
+      noise: 0.02, noiseHz: 500, noiseQ: 0.8, noiseDecay: 0.050,
+      partials: [{m:0.9983,g:0.42,d:1},{m:1,g:0.78,d:0.94},{m:1.0020,g:0.36,d:0.88},{m:1.9984,g:0.30,d:0.55},{m:2.0022,g:0.20,d:0.50},{m:3,g:0.03,d:0.30},{m:4,g:0.04,d:0.22}] },
     // The previous melody voice, kept so the earlier sound stays reachable.
     { name: "Soft pad",     gain: 1.00, makeup: 0.697, attack: 0.110, ring: [4.2, 8.7], cutoffMul: 2.6, cutoffEnd: 1.05,
       noise: 0.00, noiseHz: 1000, noiseQ: 1.0, noiseDecay: 0.020,
       partials: [{m:1,g:1,d:1},{m:2,g:0.22,d:0.42},{m:3,g:0.06,d:0.24}] },
+    // slow: left out of the short loops' wandering, the stick's mirror. Their
+    // notes can come 0.1-0.5 s apart and it takes 0.3 s to arrive
+    { name: "Haze",         gain: 1.00, makeup: 0.665, slow: true, attack: 0.300, ring: [5.0, 8.0], cutoffMul: 2.6, cutoffEnd: 1.2,
+      noise: 0.00, noiseHz: 900, noiseQ: 1.0, noiseDecay: 0.030,
+      partials: [{m:0.9914,g:0.40,d:0.90},{m:0.9957,g:0.46,d:1},{m:1,g:0.50,d:0.95},{m:1.0043,g:0.46,d:0.85},{m:1.0087,g:0.40,d:0.92},{m:1.9965,g:0.10,d:0.50},{m:2.0035,g:0.10,d:0.45}] },
   ];
   // The melody's block, longer than the loops' 173 s and 137 s and sharing no
   // factor with them, so the three never change voice together. It used to be
   // a rotation: voice 1, 2, 3, ... every 430 s, which is a pattern an hour
   // long. It wanders now, like the loops.
-  const MEL_VOICE_DWELL = 211;
+  // 211 s while there were seven; with ten (2026-12-24) that took 1.8 h to get
+  // round them all, 2.3 at worst. 181: 1.6 h, 1.8 at worst, about 3 min each.
+  const MEL_VOICE_DWELL = 181;
 
   // ---- Mineral grain ------------------------------------------------------
   // Underfoot texture: dry grass and small rocks. This is granular, NOT another
@@ -5065,9 +5087,11 @@ if (location.hostname === "quiet-path.app") {
   const SHORT_VOICE_DWELL = 137;
   const shortVoiceName = (atTime) => {
     const el = $("shortVoice");
-    if (el && el.value === "drift")
-      return MELODY_VOICES[driftVoiceIndex(52, atTime === undefined && audioCtx ? audioCtx.currentTime : atTime,
-                                           SHORT_VOICE_DWELL, MELODY_VOICES.length)].name;
+    if (el && el.value === "drift") {
+      const pool = MELODY_VOICES.filter((x) => !x.slow);
+      return pool[driftVoiceIndex(52, atTime === undefined && audioCtx ? audioCtx.currentTime : atTime,
+                                  SHORT_VOICE_DWELL, pool.length)].name;
+    }
     return (el && el.value) || "Felt piano";
   };
   const cloudAmt = () => ($("cloudAmt") ? kv($("cloudAmt")) * texAmt() : 0);
@@ -10453,11 +10477,15 @@ registerProcessor("demud", DeMud);
     return e;
   }
   // mix: how far from the strike (0) to the full swell (1), for OLD_NEW
+  // struckRise: a slow voice's grace notes are short, and its rise would outlast
+  // its upper partials: never more than half a partial's own ring, bloomed or not
+  const struckRise = (attack, ring, d) => Math.min(attack, MEL_BLOOM.ringShare * ring * d);
   function bloomShape(V, ring, attack, mix = 1) {
-    const atk = V.partials.map((p) => attack + (Math.min(Math.max(attack, MEL_BLOOM.attack), MEL_BLOOM.ringShare * ring * p.d) - attack) * mix);
+    const from = V.partials.map((p) => struckRise(attack, ring, p.d));
+    const atk = V.partials.map((p, k) => from[k] + (Math.min(Math.max(attack, MEL_BLOOM.attack), MEL_BLOOM.ringShare * ring * p.d) - from[k]) * mix);
     let before = 0, after = 0;
     V.partials.forEach((p, k) => {
-      before += p.g * p.g * partialEnergy(attack, ring * p.d, MEL_BLOOM.presenceSec);
+      before += p.g * p.g * partialEnergy(from[k], ring * p.d, MEL_BLOOM.presenceSec);
       after += p.g * p.g * partialEnergy(atk[k], ring * p.d, MEL_BLOOM.presenceSec);
     });
     return { atk, makeup: Math.sqrt(before / Math.max(1e-12, after)) };
@@ -10493,7 +10521,7 @@ registerProcessor("demud", DeMud);
       osc.detune.value = (Math.random() * 2 - 1) * 4;
       const g = audioCtx.createGain();
       const peak = level * p.g;
-      const stop = startTime + ring * p.d, atk = B ? B.atk[k] : attack;
+      const stop = startTime + ring * p.d, atk = B ? B.atk[k] : struckRise(attack, ring, p.d);
       g.gain.setValueAtTime(0.0001, startTime);
       g.gain.linearRampToValueAtTime(peak, startTime + atk);
       g.gain.exponentialRampToValueAtTime(0.0001, stop);
