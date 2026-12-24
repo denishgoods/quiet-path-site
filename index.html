@@ -4206,65 +4206,80 @@ if (location.hostname === "quiet-path.app") {
   // steady loudness, no sudden peaks, no wind buffeting the microphone.
   // 35 passed. b0/b1 are the byte range of that 90 s, so a bed costs 1.5-3.7 MB
   // instead of whole files of up to 60 MB.
+  // CHANGED (Denis, 2026-12-24: "let's update field recordings", 14 of the 35;
+  // then "use less birds. 7 of 35"): every one tested again the same way, and as
+  // the app plays it, past its own 130 Hz - 2.5 kHz band (the beds sit inside it
+  // since 2026-09-23). Out: a motorway, a tram and city rumble under the birds or
+  // the poplars, aircraft or voices in it, insects and birds almost wholly above
+  // the band, and repeats (8 dawn choruses by one person, 6 beaches by another).
+  // In: from 136 free recordings, words first, then YAMNet on a piece of each; of
+  // the best, 62-90 s with no moment of a person or a machine at 0.2 or more.
+  // And one more from each of four cities he named the same day: Lisbon (waves of
+  // the Tagus), Florianopolis (Lagoinha do Leste beach), Belgrade (birds in a
+  // park: the only calm free one found there without voices or traffic) and
+  // St Petersburg (the Gulf of Finland at Kronstadt). Same test, same bar.
+  // 39: 8 birds, 7 wind, 12 ocean, 12 water; the turns are as they were.
   const FIELD_LIBRARY = [
-    { c: "birds", id: "aporee_66869_77368", f: "21042004590504owlclsrobinpetaldropsowlhootsbitrnwdpgnsphsntssngthrshclscoaltitsvclsblkbrdblkcapclswrenedit.mp3", b0: 175936, b1: 3876736,
-      t: "Dawn chorus with song thrush, robins, blue tits, pheasants and bittern", by: "Peter Cusack", lic: "Public domain" },
-    { c: "birds", id: "aporee_64075_73899", f: "24050505070546gullsblkcapgrtrdwblrdistwdpkrgrasswblrclsherontrainsfrogsredshankedit.mp3", b0: 175936, b1: 3876736,
-      t: "Dawn chorus slightly later", by: "Peter Cusack", lic: "Public domain" },
-    { c: "birds", id: "aporee_60457_69459", f: "23052203560443Mondawntrafficdensechorustitschifchfffrogsclsngaleagaincrowsblkcapedit.mp3", b0: 751936, b1: 4452736,
-      t: "7) Monday dawn, dense dawn chorus, frogs, close nightingale, blackcap", by: "Peter Cusack", lic: "Public domain" },
     { c: "birds", id: "aporee_19801_23000", f: "Signofthebellbird23Septemberdawnchorus002dawnchorus.mp3", b0: 2392175, b1: 4456247,
       t: "Dawn chorus at Sign of the Bellbird", by: "Reuben Derrick", lic: "Public domain" },
-    { c: "birds", id: "aporee_45368_51521", f: "EveshamMorningChorus.mp3", b0: 754532, b1: 4455332,
-      t: "Beautiful early summer morning birdsong", by: "mike", lic: "Public domain" },
-    { c: "birds", id: "aporee_67357_78132", f: "25031606290651dawnSundayclssngthrushdrummingstartagaintappingrobincrowsrumblytramlgrebemndrindckgeesecootmallardedit.mp3", b0: 751936, b1: 4452736,
-      t: "Sunday dawn chorus, with the song thrush, woodpeckers, coot and grebes", by: "Peter Cusack", lic: "Public domain" },
-    { c: "birds", id: "aporee_48991_55788", f: "DawnchorusFriedhofColumbiadammedit.mp3", b0: 175936, b1: 3876736,
-      t: "Dawn chorus with fox barks, a nightingale, blackbirds and other specie", by: "Peter Cusack", lic: "Public domain" },
-    { c: "birds", id: "aporee_67357_77972", f: "25031506260642dawnverylivelyrepeatingbirdsequencesloudsngthrshcrowswdpkrsdrumslgrebecootsgrnwdpkrgrtitvoicesedit.mp3", b0: 559936, b1: 4260736,
-      t: "Lively dawn chorus, multiple woodpeckers drumming, song thrushes, litt", by: "Peter Cusack", lic: "Public domain" },
-    { c: "birds", id: "aporee_63516_73088", f: "24032106170624individualbirdssngthrshcrowwgpgnrobingrtitclsblkbrdalarmclssngthrshwrenbeeedit.mp3", b0: 751936, b1: 4452736,
-      t: "Dawn chorus settles", by: "Peter Cusack", lic: "Public domain" },
     { c: "birds", id: "aporee_55922_79732", f: "XC983437CommonFrogRanatemporaria2onlineaudioconvertercom.mp3", b0: 5140, b1: 3685270,
       t: "Frog chorus meets … dawn chorus ….", by: "spudmel", lic: "CC BY 3.0" },
-    { c: "birds", id: "aporee_49119_55971", f: "kyjovvosicky.mp3", b0: 752896, b1: 4453696,
-      t: "Birds dawn chorus and wesps", by: "Milos Vojtěchovsky", lic: "Public domain" },
-    { c: "birds", id: "aporee_59293_68053", f: "2302230635firstlightblkbrdsowledit.mp3", b0: 175936, b1: 3876736,
-      t: "First light February dawn chorus, blackbirds, song thrush, distant aut", by: "Peter Cusack", lic: "Public domain" },
+    { c: "birds", id: "aporee_33166_38119", f: "20150608Brllin34Garten02Kuckuck02Mo15xxUhrEXZERPT.mp3", b0: 166054, b1: 2885923,
+      t: "Garden birds and a cuckoo", by: "Fritz Schlüter", lic: "CC BY 3.0" },
+    { c: "birds", id: "aporee_64458_74394", f: "Easterskar30apr2022nachtegaal2856.mp3", b0: 19444422, b1: 21925010,
+      t: "Nightingale on a sunny day in April", by: "gerrit.kalsbeek", lic: "Public domain" },
+    { c: "birds", id: "aporee_67016_78538", f: "202504221115240MunicipalRdSbinaural.mp3", b0: 3012716, b1: 4734764,
+      t: "Birds in a light rain, Machar, Ontario", by: "NAISA", lic: "Public domain" },
+    { c: "birds", id: "aporee_25875_29943", f: "PredawntodawnattheWedgwood.mp3", b0: 24620544, b1: 26605056,
+      t: "Before dawn in Melville, Johannesburg", by: "Jeremy Hegge", lic: "Public domain" },
+    { c: "birds", id: "aporee_48999_55808", f: "sometiredfuture.mp3", b0: 6078172, b1: 7640546,
+      t: "Birds at dawn on International Dawn Chorus Day", by: "Čopor", lic: "Public domain" },
+    { c: "birds", id: "aporee_64163_74015", f: "Slavia2.mp3", b0: 14502, b1: 1379814,
+      t: "Birds in a park near Slavija square, Belgrade", by: "shevelevil", lic: "Public domain" },
     { c: "wind", id: "aporee_67684_78345", f: "2505021513windinreedstopDrachenbergedit.mp3", b0: 751936, b1: 4452736,
       t: "Wind in reeds at the top of exposed Drachenberg", by: "Peter Cusack", lic: "Public domain" },
     { c: "wind", id: "aporee_38613_44126", f: "215414felixblumewindblowinginthecountrysideduringspringtallgrassprairieoklahomausa.mp3", b0: 602368, b1: 3563008,
       t: "Wind blowing in the countryside during spring, Tall Grass Prairie, Okl", by: "Felix BLUME", lic: "Public domain" },
-    { c: "wind", id: "aporee_13863_30106", f: "berlinTempelhofPappeln251014.mp3", b0: 752242, b1: 4453270,
-      t: "wind in poplar trees", by: "udo noll", lic: "CC BY 3.0" },
     { c: "wind", id: "aporee_11129_13149", f: "seawindthroughthetrees.mp3", b0: 748032, b1: 4448832,
       t: "sea wind through high trees", by: "Ricardo Huisman", lic: "CC BY-SA 3.0" },
-    { c: "wind", id: "aporee_14890_17361", f: "reedsinthewind.mp3", b0: 567714, b1: 2788332,
-      t: "Reeds hissing in the wind", by: "Peter Cusack", lic: "Public domain" },
+    { c: "wind", id: "aporee_59162_67890", f: "Windmaster.mp3", b0: 6286969, b1: 8237019,
+      t: "Evening wind between fir trees, Læsø", by: "Øivind Weingaarde", lic: "Public domain" },
+    { c: "wind", id: "aporee_69912_81409", f: "lakeatrailwayfolliage10111320.mp3", b0: 3011720, b1: 5001388,
+      t: "Wind among trees by a lake, Lithuania", by: "alas23/sala", lic: "Public domain" },
+    { c: "wind", id: "aporee_70844_82602", f: "reeds20260201221851.mp3", b0: 3222976, b1: 5943616,
+      t: "Reeds on a freezing day, Poland", by: "maciej janasik", lic: "Public domain" },
+    { c: "wind", id: "aporee_21507_36952", f: "berlinTempelhofEiche160327.mp3", b0: 2901597, b1: 6182576,
+      t: "Leaves in the wind", by: "udo noll", lic: "CC BY-SA 3.0" },
     { c: "ocean", id: "aporee_24167_28063", f: "SoundMap2014072639.mp3", b0: 751936, b1: 4452736,
       t: "Sound of the waves", by: "Wu,Tsan-Cheng", lic: "CC BY 3.0" },
-    { c: "ocean", id: "aporee_25465_29509", f: "SoundMap201409066.mp3", b0: 175936, b1: 3876736,
-      t: "sound of the waves", by: "Wu,Tsan-Cheng", lic: "CC BY 3.0" },
     { c: "ocean", id: "aporee_37864_43332", f: "soundmap2017082634.mp3", b0: 751936, b1: 4452736,
       t: "the waves", by: "Wu,Tsan-Cheng", lic: "CC BY 3.0" },
     { c: "ocean", id: "aporee_34185_39295", f: "soundmap2016112212.mp3", b0: 751936, b1: 4452736,
       t: "Beach", by: "Wu,Tsan-Cheng", lic: "CC BY 3.0" },
     { c: "ocean", id: "aporee_25724_29785", f: "SoundMap2014090839.mp3", b0: 4096, b1: 3684736,
       t: "Standing on the rocky shore", by: "Wu,Tsan-Cheng", lic: "CC BY 3.0" },
-    { c: "ocean", id: "aporee_31744_36463", f: "athenLeofPosidonosWaves160406.mp3", b0: 5140, b1: 3685270,
-      t: "beach, waves", by: "udo noll", lic: "CC BY 3.0" },
-    { c: "ocean", id: "aporee_26804_30912", f: "SoundMap2014101454.mp3", b0: 175936, b1: 3876736,
-      t: "Waves and tides", by: "Wu,Tsan-Cheng", lic: "CC BY 3.0" },
-    { c: "water", id: "aporee_34851_40058", f: "emmagenmouth.mp3", b0: 175459, b1: 3876488,
-      t: "Waves at the mouth of Emmagen Creek", by: "Jeremy Hegge", lic: "Public domain" },
+    { c: "ocean", id: "aporee_59158_67886", f: "Waves4ver2master.mp3", b0: 3631124, b1: 5762229,
+      t: "Small slow waves on sand, Læsø", by: "Øivind Weingaarde", lic: "Public domain" },
+    { c: "ocean", id: "aporee_47956_54521", f: "VaguemerVeracruzCasitasa5mdanslamerORTFMX200203.mp3", b0: 6951616, b1: 10540096,
+      t: "Waves in the Gulf of Mexico", by: "Felix BLUME", lic: "Public domain" },
+    { c: "ocean", id: "aporee_42052_47940", f: "18112921831.mp3", b0: 12122176, b1: 15710656,
+      t: "Receding tide and rock pipits, Whitby", by: "david m", lic: "CC BY 3.0" },
+    { c: "ocean", id: "aporee_63075_72558", f: "ZOOM005820240226182810.mp3", b0: 18529216, b1: 22129216,
+      t: "Incoming tide on Bamburgh beach", by: "david m", lic: "CC BY 3.0" },
+    { c: "ocean", id: "aporee_68845_79862", f: "GlenArborBeach.mp3", b0: 3975, b1: 1845543,
+      t: "Waves in Sleeping Bear Bay, Lake Michigan", by: "Pierrot Desperes", lic: "Public domain" },
+    { c: "ocean", id: "aporee_69842_81323", f: "WATRSurfOceanWavesSurfBeachRollingsurfontothebeachatTybeeIsland.mp3", b0: 42845, b1: 1136957,
+      t: "Rolling surf at Tybee Island", by: "ajohn210", lic: "Public domain" },
+    { c: "ocean", id: "aporee_52836_60359", f: "LagoinhaDoLesteBeach04042021Brazil.mp3", b0: 988988, b1: 2646280,
+      t: "Lagoinha do Leste beach, Florianópolis", by: "misaelpacheco3", lic: "Public domain" },
+    { c: "ocean", id: "aporee_37015_42415", f: "fortrif.mp3", b0: 294880, b1: 2317408,
+      t: "Windy day on the Gulf of Finland, St Petersburg", by: "lisezhilina", lic: "CC BY 3.0" },
     { c: "water", id: "aporee_6459_8006", f: "MtTamcreekanddrainpipe.mp3", b0: 566334, b1: 2416849,
       t: "Mt Tamalpais drainpipe, Marin CA", by: "john grzinich", lic: "CC BY-SA 3.0" },
     { c: "water", id: "aporee_32013_38426", f: "soundmap201607276.mp3", b0: 751936, b1: 4452736,
       t: "small stream", by: "Wu,Tsan-Cheng", lic: "CC BY 3.0" },
     { c: "water", id: "aporee_34458_39617", f: "flitterbrookstreampunnettstownuk.mp3", b0: 910336, b1: 3870976,
       t: "Flitterbrook Stream, East Sussex", by: "rubicana@gma...", lic: "Public domain" },
-    { c: "water", id: "aporee_30263_34832", f: "LostMaplesInsectsBirdsFrogs.mp3", b0: 257913, b1: 2794713,
-      t: "Night Insects, Frogs & Birds", by: "Sylvia Shale", lic: "CC BY 3.0" },
     { c: "water", id: "aporee_61896_71214", f: "HochschwendbergOvernightAT20231016113331.mp3", b0: 560896, b1: 4261696,
       t: "Sound of the stream and forest", by: "anton.acher", lic: "Public domain" },
     { c: "water", id: "aporee_64161_74013", f: "240514GaujaMoleCricket.mp3", b0: 752896, b1: 4453696,
@@ -4273,12 +4288,22 @@ if (location.hostname === "quiet-path.app") {
       t: "Canberra: Frogs calling at night (Richard Johnson)", by: "Richard Johnson", lic: "CC BY-SA 3.0" },
     { c: "water", id: "aporee_19849_23060", f: "triestePortoFrancoMolo0Cricket090913.mp3", b0: 752242, b1: 4453270,
       t: "night ambience with bats and crickets", by: "udo noll", lic: "CC BY 3.0" },
-    { c: "water", id: "aporee_28514_32855", f: "NightinsectsandfrogsUbud.mp3", b0: 4096, b1: 3681064,
-      t: "Night frogs and crickets", by: "Ben Carey", lic: "CC BY-SA 3.0" },
-    { c: "water", id: "aporee_11571_13624", f: "crikets.mp3", b0: 748146, b1: 4449174,
-      t: "crickets at night", by: "maciej janasik", lic: "CC BY-SA 3.0" },
+    { c: "water", id: "aporee_45129_51271", f: "ToadsandfrogsduringthenightinthedesertMXF190620T15.mp3", b0: 18706816, b1: 22294336,
+      t: "Toads and frogs at night in the desert, Mexico", by: "Felix BLUME", lic: "Public domain" },
+    { c: "water", id: "aporee_45956_52199", f: "frogs20190824125405.mp3", b0: 3480471, b1: 7068651,
+      t: "Night frogs in a pond by the sea, Greece", by: "carsten stabenow", lic: "Public domain" },
+    { c: "water", id: "aporee_47820_54338", f: "IndianBrookFalls20200315232041.mp3", b0: 1680926, b1: 3787074,
+      t: "Indian Brook Falls", by: "Carlo Patrao", lic: "CC BY 3.0" },
+    { c: "water", id: "aporee_55582_63536", f: "KerkerbachtalHofen07022022.mp3", b0: 2153450, b1: 5741629,
+      t: "Kerkerbach creek under trees", by: "udo noll", lic: "CC BY-SA 3.0" },
+    { c: "water", id: "aporee_51545_58815", f: "TEJOCHRASHINGWAVES2.mp3", b0: 3753912, b1: 6069048,
+      t: "Waves of the Tagus, Lisbon", by: "Carlos Santos", lic: "Public domain" },
   ];
-  const FIELD_CATS = ["birds", "wind", "ocean", "water"];
+  // Whose turn it is, round and round. Not one each: that played birds a quarter
+  // of the time however few there were. As many turns as the kind has places:
+  // birds and wind 2 in 10, ocean and water 3 in 10; never the same kind twice
+  // running, and birds always with four others between.
+  const FIELD_TURNS = ["birds", "ocean", "water", "wind", "ocean", "birds", "water", "ocean", "wind", "water"];
   const FIELD_CAT_NAMES = { birds: "birds", wind: "wind & grass", ocean: "ocean", water: "water & night" };
   const FIELD = {
     holdMin: 240, holdMax: 420,      // s each place is kept before the next arrives
@@ -4321,7 +4346,7 @@ if (location.hostname === "quiet-path.app") {
   // decay, not a hall. 2 s at 50 ms is a clearing in a wood.
   const FIELD_VERB = { room: 50, decaySec: 2.0, tone: 0.8, early: 0.5, wet: 0.35 };
   const field = { cur: null, next: null, loading: false, switchAt: 0, retryAt: 0, token: 0,
-                  catIdx: Math.floor(Math.random() * FIELD_CATS.length) };
+                  catIdx: Math.floor(Math.random() * FIELD_TURNS.length) };
 
   // INSIDE the band since 2026-09-23 (dfee1c2). It used to join past the
   // 2.5 kHz high cut, for the birdsong at 2-8 kHz; measured, the top of the
@@ -4386,7 +4411,7 @@ if (location.hostname === "quiet-path.app") {
     const token = ++field.token;
     field.loading = true;
     field.failed = field.failed || new Set();
-    const cat = FIELD_CATS[field.catIdx % FIELD_CATS.length];
+    const cat = FIELD_TURNS[field.catIdx % FIELD_TURNS.length];
     const curId = field.cur && field.cur.item.id;
     const pool = FIELD_LIBRARY.filter((x) => x.c === cat && !fieldBanned.has(x.id) && x.id !== curId
                                           && !field.failed.has(x.id));
