@@ -1406,6 +1406,14 @@ html, body { margin: 0; background: var(--surface-page); color: var(--ink); font
                    font-size: var(--T3); line-height: 20px; color: var(--qs-o); text-shadow: 0 0 3px rgba(240, 175, 110, .55); white-space: nowrap;
                    opacity: 0; visibility: hidden; transition: opacity .12s ease, visibility 0s linear .12s; }
   .qs-about:hover .qs-about-card, .qs-about:focus-within .qs-about-card { opacity: 1; visibility: visible; transition: opacity .12s ease, visibility 0s; }
+  /* CREDITS (Denis, 2026-12-24, "put both on the site"): the word in the last row, left; it opens the list of field
+     recordings, their authors and licences, which the small screen no longer spells out */
+  .qs-sheet .qs-credits { position: absolute; left: var(--U); bottom: 0; z-index: 3; height: var(--U); line-height: var(--U); font-size: var(--T3); color: var(--qs-dim); text-shadow: none; }
+  .qs-sheet .qs-credits:hover, .qs-sheet .qs-credits:focus-visible, .qs-sheet .qs-credits[aria-pressed="true"] { color: var(--qs-o); text-shadow: var(--qs-glow); }
+  .qs-cr { font-size: var(--T3); line-height: 20px; margin: 0 0 12px; color: var(--qs-dim); text-shadow: none; overflow-wrap: anywhere; }
+  .qs-cr a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+  .qs-cr a.qs-crt { display: block; color: var(--qs-o); text-decoration: none; }
+  .qs-cr a:hover, .qs-cr a:focus-visible { color: var(--qs-o); text-shadow: var(--qs-glow); }
   .qs-about-card a { color: var(--qs-o); text-decoration: underline; text-underline-offset: 3px; text-shadow: var(--qs-glow); }
   .stone-knob { cursor: ns-resize; touch-action: none; }
   .stone-kspr { pointer-events: none; background-repeat: no-repeat; background-image: var(--sd); filter: brightness(1.02) saturate(1.08);
@@ -4501,7 +4509,10 @@ if (location.hostname === "quiet-path.app") {
     $("fieldHelp").hidden = !it;
     if (!it) return;
     // the screen runs it: entering at the right, a character cell at a time
-    $("fieldCreditText").textContent = `field / ${FIELD_CAT_NAMES[it.c]} / ${it.t} / ${it.by} / ${it.lic}`;
+    // No licence type in it (Denis, 2026-12-24: "remove lisence type from notes
+    // or running text"); the author stays, and the list saved with a recording
+    // still names each licence, for when he uploads one.
+    $("fieldCreditText").textContent = `field / ${FIELD_CAT_NAMES[it.c]} / ${it.t} / ${it.by}`;
     screenRun.t0 = performance.now();
   }
   const screenRun = { t0: 0 };
@@ -11778,6 +11789,11 @@ registerProcessor("demud", DeMud);
     };
     if (fieldAmt() > 0.001 && field.cur) add(field.cur.item, "field");
   }
+  const LICENCE_LINK = {
+    "Public domain": "https://creativecommons.org/publicdomain/mark/1.0/",
+    "CC BY 3.0": "https://creativecommons.org/licenses/by/3.0/",
+    "CC BY-SA 3.0": "https://creativecommons.org/licenses/by-sa/3.0/",
+  };
   const LICENCE_ASKS = {
     "Public domain": "Public domain: free to use with no conditions; naming the author is a courtesy.",
     "CC BY 3.0": "CC BY 3.0: free to use, also commercially, if you name the author (as in the line above).\n  https://creativecommons.org/licenses/by/3.0/",
@@ -12183,6 +12199,48 @@ registerProcessor("demud", DeMud);
     return src;
   })();
 
+  // HIS SYMBOLS between a field recording's name and its author (Denis,
+  // 2026-12-24: "add weird symbols instead running randomly between field name
+  // and autor"), in the small face's 3x5 dots. In the line each one is a private
+  // character (U+E000 on), as screenText would turn them into letters: ß to SS.
+  const SCREEN_MARKS = [
+    ["Î", ".#. #.# ### .#. ###"], ["˝", ".## #.. ... ... ..."], ["Ô", ".#. #.# ### #.# ###"], ["›", "#.. .#. ..# .#. #.."],
+    ["ﬂ", ".## #.# ### #.# #.#"], ["·", "... ... .#. ... ..."], ["‡", ".#. ### .#. ### .#."], ["¸", "... ... .#. ..# .#."],
+    ["˛", "... ... .#. #.. .##"], ["◊", "... .#. #.# .#. ..."], ["ı", "... ##. .#. .#. ###"], ["˜", "... .## ##. ... ..."],
+    ["¯", "### ... ... ... ..."], ["Ú", "..# .#. #.# #.# ###"], ["Æ", ".## ##. ### ##. #.#"], ["…", "... ... ... ... #.#"],
+    ["¬", "... ... ### ..# ..."], ["∆", "... .#. .#. #.# ###"], ["˙", ".#. ... ... ... ..."], ["ƒ", "..# .#. ### .#. #.."],
+    ["∂", "##. ..# .## #.# .#."], ["ß", "##. #.# ##. #.# #.."], ["å", ".#. ... .## #.# .##"], ["∑", "### #.. .#. #.. ###"],
+    ["´", "..# .#. ... ... ..."], ["†", ".#. ### .#. .#. .#."], ["¥", "#.# .#. ### .#. ###"], ["¨", "#.# ... ... ... ..."],
+    ["ˆ", ".#. #.# ... ... ..."], ["ø", "... .## ### ##. ..."], ["π", "... ### #.# #.# #.#"], ["“", "##. ##. ... ... ..."],
+    ["∫", ".## .#. .#. .#. ##."], ["√", ".## .#. .#. ##. .#."],
+    // and more in the same spirit ("expand the list of symbols yourself")
+    ["→", "... ..# ### ..# ..."], ["←", "... #.. ### #.. ..."], ["↑", ".#. #.# .#. .#. .#."], ["↓", ".#. .#. .#. #.# .#."],
+    ["≈", ".## ##. ... .## ##."], ["≠", "..# ### .#. ### #.."], ["≡", "### ... ### ... ###"], ["±", ".#. ### .#. ... ###"],
+    ["÷", ".#. ... ### ... .#."], ["×", "... #.# .#. #.# ..."], ["∴", "... .#. ... #.# ..."], ["∵", "... #.# ... .#. ..."],
+    ["∩", ".#. #.# #.# #.# #.#"], ["⊂", "... .## #.. .## ..."], ["⊃", "... ##. ..# ##. ..."], ["∈", ".## #.. ### #.. .##"],
+    ["∀", "#.# #.# ### #.# .#."], ["∃", "### ..# .## ..# ###"], ["≤", ".## #.. .## ... ###"], ["≥", "##. ..# ##. ... ###"],
+    ["∅", "..# .#. #.# .#. #.."], ["Ω", "### #.# #.# .#. #.#"], ["Ψ", "#.# #.# ### .#. .#."], ["Φ", ".#. ### #.# ### .#."],
+    ["Γ", "### #.. #.. #.. #.."], ["Λ", ".#. .#. #.# #.# #.#"], ["λ", "#.. .#. .#. #.# #.#"], ["µ", "... #.# #.# ##. #.."],
+    ["§", ".## ##. #.# .## ##."], ["¶", ".## ### .## .## .##"], ["¿", ".#. ... .#. #.. .##"], ["¡", ".#. ... .#. .#. .#."],
+    ["‹", "..# .#. #.. .#. ..#"], ["Ж", "#.# ### .#. ### #.#"], ["Я", ".## #.# .## #.# #.#"], ["Ш", "#.# #.# ### ### ###"],
+    ["Э", "##. ..# .## ..# ##."], ["♪", ".## .#. .#. ##. ##."], ["♫", "### #.# #.# #.# ##."], ["♥", "#.# ### ### .#. ..."],
+    ["♦", ".#. ### ### ### .#."], ["♣", ".#. ### ### .#. ###"], ["☼", "#.# ... .#. ... #.#"], ["⌂", ".#. #.# #.# #.# ###"],
+    ["□", "... ### #.# ### ..."], ["■", "... ### ### ### ..."], ["▲", "... .#. ### ### ..."], ["▼", "... ### ### .#. ..."],
+    ["►", "#.. ##. ### ##. #.."], ["◄", "..# .## ### .## ..#"], ["░", "#.. ..# .#. #.. ..#"], ["▒", "#.# .#. #.# .#. #.#"],
+    ["⋮", ".#. ... .#. ... .#."], ["¦", ".#. .#. ... .#. .#."], ["⌐", "... ... ### #.. ..."], ["┼", ".#. .#. ### .#. .#."],
+    ["╬", "#.# ### ... ### #.#"],
+  ];
+  SCREEN_MARKS.forEach(([, dots], i) => { GLYPHS3[String.fromCharCode(0xE000 + i)] = dots.split(" "); });
+  // eight of them, each changing on its own about three times a second; their own
+  // chance, so the music's Math.random is untouched
+  const screenMarks = { cells: Array.from({ length: 8 }, (_, i) => (i * 13) % SCREEN_MARKS.length), seed: 20261224 };
+  function marksNow() {
+    const chance = () => (screenMarks.seed = (Math.imul(screenMarks.seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+    screenMarks.cells = screenMarks.cells.map((c) => (chance() < 0.3
+      ? (c + 1 + Math.floor(chance() * (SCREEN_MARKS.length - 1))) % SCREEN_MARKS.length : c));
+    return screenMarks.cells.map((c) => String.fromCharCode(0xE000 + c)).join("");
+  }
+
   const screenText = (t) => t.normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase();
   // what the front panel's knobs put on the screen while touched
   const screenTouch = { name: "", text: "", frac: 0, at: -1e9 };
@@ -12573,7 +12631,32 @@ registerProcessor("demud", DeMud);
       body.addEventListener("scroll", tipHide, { passive: true });
       const pages = {}, tabBtn = {};
       let built = false, shown = "sources";
-      const show = (k) => { tipHide(); shown = k; for (const [n, pg] of Object.entries(pages)) { pg.hidden = n !== k; tabBtn[n].setAttribute("aria-selected", n === k ? "true" : "false"); } body.scrollTop = 0; };
+      const show = (k) => { tipHide(); shown = k; for (const [n, pg] of Object.entries(pages)) { pg.hidden = n !== k; if (tabBtn[n]) tabBtn[n].setAttribute("aria-selected", n === k ? "true" : "false"); }
+        credits.setAttribute("aria-pressed", k === "credits" ? "true" : "false");
+        tip.style.display = k === "credits" ? "none" : ""; body.style.marginBottom = k === "credits" ? "var(--U)" : "";   // no notes there: the list takes their room
+        body.scrollTop = 0; };
+      // the credits: a page without a tab, written from the library itself, so a changed recording changes it too
+      const credits = el("button", "qs-credits", "credits"); credits.type = "button"; sheet.append(credits);
+      let before = "sources";
+      credits.addEventListener("click", () => { if (shown === "credits") show(before); else { before = shown; show("credits"); } });
+      const creditsPage = () => {
+        const pg = el("div", "qs-page"), link = (cls, text, href) => { const a = el("a", cls, text); a.href = href; a.target = "_blank"; a.rel = "noopener"; return a; };
+        // VT323 has no accented letters here (another font stood in for them): plain ones, as on the small screen
+        const plain = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/æ/g, "ae").replace(/Æ/g, "AE").replace(/ø/g, "o").replace(/Ø/g, "O");
+        const intro = el("div", "qs-cr"); intro.style.marginTop = "var(--U)";
+        intro.append("Field recordings from ", link(null, "radio aporee", "https://aporee.org/maps/"), ", kept by the ", link(null, "Internet Archive", "https://archive.org/details/radio-aporee-maps"),
+          ". Quiet Path plays a calm stretch of each, filtered and mixed with the music. Thank you to everyone who recorded them.");
+        pg.append(intro);
+        for (const [c, name] of Object.entries(FIELD_CAT_NAMES)) {
+          pg.append(el("div", "qs-sec", name));
+          for (const it of FIELD_LIBRARY.filter((x) => x.c === c)) {
+            const d = el("div", "qs-cr"); d.title = `${it.t}, by ${it.by}`;    // spelled as the author does
+            d.append(link("qs-crt", plain(it.t), `https://archive.org/details/${it.id}`), `by ${plain(it.by)} / `, link(null, it.lic, LICENCE_LINK[it.lic]));
+            pg.append(d);
+          }
+        }
+        return pg;
+      };
       const build = () => {
         for (const [key, groups] of PAGES) {
           const pg = el("div", "qs-page"), t = el("button", "qs-tab", key); t.type = "button"; t.setAttribute("role", "tab");
@@ -12585,6 +12668,7 @@ registerProcessor("demud", DeMud);
               pg.append(c.tagName === "SELECT" ? pickRow(c, nameOf(id)) : numRow(c, nameOf(id))); }
           }
         }
+        body.append(pages.credits = creditsPage());
         built = true;
       };
       const refreshAll = () => refresh.forEach((f) => f());
@@ -12649,7 +12733,7 @@ registerProcessor("demud", DeMud);
         };
       })();
       window.addEventListener("resize", () => { if (document.documentElement.classList.contains("qs-open")) glass(); });
-      const openSheet = () => { if (!built) build(); refreshAll(); show(shown); glass(); document.documentElement.classList.add("qs-open"); };
+      const openSheet = () => { if (!built) build(); refreshAll(); show(shown === "credits" ? before : shown); glass(); document.documentElement.classList.add("qs-open"); };
       const shutSheet = () => { tipHide(); document.documentElement.classList.remove("qs-open"); };
       close.addEventListener("click", shutSheet); scrim.addEventListener("click", shutSheet);
       document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.documentElement.classList.contains("qs-open")) shutSheet(); });
@@ -12700,7 +12784,9 @@ registerProcessor("demud", DeMud);
       // the second line: the recorder, the field recording's name running past, or what it is doing
       if (recState !== "idle" || ms < recShownUntil) put($("recText").textContent, 1, 7);
       else if (running && !$("fieldCredit").hidden) {
-        const msg = $("fieldCreditText").textContent, win = Math.floor(COLS / 4), cells = msg.length + win;
+        // the last " / ", the one before the author, is his symbols
+        const said = $("fieldCreditText").textContent, cut = said.lastIndexOf(" / ");
+        const msg = said.slice(0, cut) + " " + marksNow() + " " + said.slice(cut + 3), win = Math.floor(COLS / 4), cells = msg.length + win;
         const step = Math.floor(((ms - screenRun.t0) / 1000) * SCREEN.runRate) % cells;
         put((" ".repeat(win) + msg + " ".repeat(win)).substr(step, win + 1), 1, 7);
       } else put(doing || "", 1, 7);
