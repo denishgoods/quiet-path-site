@@ -1279,17 +1279,7 @@ html, body { margin: 0; background: var(--surface-page); color: var(--ink); font
   .stone-plate { left: 0; top: 0; width: 1536px; height: 1024px; filter: brightness(1.02) saturate(1.08); user-select: none; -webkit-user-drag: none; }
   .stone-plate.lift { filter: brightness(1.12) saturate(1.08); }   /* the light stone's, in place of a rendered brighter one */
   .stone-tape { pointer-events: none; background-repeat: no-repeat; filter: brightness(1.02) saturate(1.08);
-                /* its edges melt into the plate, each side as wide as the running tape leaves room for (measured over
-                   the 24 frames; Denis, 2026-12-24: "feather the mask a bit because it's still tiny bit visible"),
-                   on a smooth curve; the outer 2 px (a hairline of the next frame in the sheet) go */
-                --fl: 70px; --fr: 34px; --ft: 20px; --fb: 70px;
-                --m1: linear-gradient(90deg, transparent calc(2px + 0 * var(--fl)), rgba(0,0,0,.16) calc(2px + 0.25 * var(--fl)), rgba(0,0,0,.5) calc(2px + 0.5 * var(--fl)), rgba(0,0,0,.84) calc(2px + 0.75 * var(--fl)), #000 calc(2px + 1 * var(--fl)),
-                      #000 calc(100% - 2px - 1 * var(--fr)), rgba(0,0,0,.84) calc(100% - 2px - 0.75 * var(--fr)), rgba(0,0,0,.5) calc(100% - 2px - 0.5 * var(--fr)), rgba(0,0,0,.16) calc(100% - 2px - 0.25 * var(--fr)), transparent calc(100% - 2px - 0 * var(--fr)));
-                --m2: linear-gradient(180deg, transparent calc(2px + 0 * var(--ft)), rgba(0,0,0,.16) calc(2px + 0.25 * var(--ft)), rgba(0,0,0,.5) calc(2px + 0.5 * var(--ft)), rgba(0,0,0,.84) calc(2px + 0.75 * var(--ft)), #000 calc(2px + 1 * var(--ft)),
-                      #000 calc(100% - 2px - 1 * var(--fb)), rgba(0,0,0,.84) calc(100% - 2px - 0.75 * var(--fb)), rgba(0,0,0,.5) calc(100% - 2px - 0.5 * var(--fb)), rgba(0,0,0,.16) calc(100% - 2px - 0.25 * var(--fb)), transparent calc(100% - 2px - 0 * var(--fb)));
-                -webkit-mask-image: var(--m1), var(--m2); mask-image: var(--m1), var(--m2);
-                -webkit-mask-composite: source-in; mask-composite: intersect; }
-  .stone-phone .stone-tape { --fl: 70px; --fr: 24px; --ft: 24px; --fb: 34px; }
+                -webkit-mask-size: 100% 100%; mask-size: 100% 100%; -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; }   /* the mask itself: tapeMask */
   /* the brighter stone and its reels fade as ONE layer. Each fading on its own laid the glow on twice over the
      reels' box (70% of it there, 45% around it, at the top of a breath), and the box's edge showed (Denis,
      2026-12-24: "There is a visible border between static render and the tape loop area") */
@@ -12257,7 +12247,9 @@ registerProcessor("demud", DeMud);
   function marksFor(id) {
     let seed = 2166136261;
     for (const ch of id) seed = Math.imul(seed ^ ch.charCodeAt(0), 16777619) >>> 0;
-    const left = SCREEN_MARKS.map((_, i) => i);
+    // only the symbols with a dot in every row, as every letter has: the ones that hang at the top or float in the
+    // middle hopped up and down as the line ran past (Denis, 2026-12-25: "special characters are still jumping")
+    const left = SCREEN_MARKS.map((_, i) => i).filter((i) => SCREEN_MARKS[i][1].split(" ").every((row) => row.includes("#")));
     let out = "";
     for (let k = 0; k < 8; k++) {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -12403,7 +12395,36 @@ registerProcessor("demud", DeMud);
     const TCOLS = 6, TROWS = Math.ceil(T.frames / 6);   // the frames come as a 6 x 4 grid (a single row was too wide for Safari)
     const tapeLayer = (cls, src) => { const d = at(el("div", "stone-tape" + cls), tx0, ty0, TW, TH);
       if (src) d.style.backgroundImage = `url(${src})`; d.style.backgroundSize = `${TW * TCOLS}px ${TH * TROWS}px`; return d; };
+    // Only what moves is taken from the frames: the two reels and the strip of running tape. The rest of their box is
+    // left to the plate under it, so the box has no edge on any frame (Denis, 2026-12-25: "It's the edge appearing and
+    // disappearing during the loop. Review and fix for all loops frames"). Feathering the box itself was not enough:
+    // every frame is its own JPEG, so the whole box shimmered beside a still stone, and the wide stone's frames are
+    // older than its knobs' grey rims, so a black rim showed on FIELD REC while the tape ran.
+    // Measured on the 24 rendered frames, in stone pixels from the box's corner: reels [x, y, radius], the tape as lines.
+    // A new render of the tape needs them measured again.
+    const TAPE_PATH = D.phone
+      ? { reels: [[529, 52, 29], [455, 208, 34]],
+          runs: [[[529, 36], [480, 30], [343, 25], [206, 22], [69, 19], [19, 20], [26, 48], [27, 82], [33, 117], [39, 151], [41, 185], [51, 226], [62, 248], [82, 248], [206, 245], [411, 242], [455, 237]],
+                 [[549, 73], [532, 110], [518, 130], [511, 151], [494, 178]]] }
+      : { reels: [[180, 38, 29], [457, 156, 29]],
+          runs: [[[180, 34], [213, 36], [233, 40], [261, 48], [302, 63]],
+                 [[358, 89], [398, 106], [439, 130]],
+                 [[479, 180], [475, 274], [466, 343], [459, 411], [449, 511], [411, 513], [309, 520], [206, 527], [103, 538], [23, 547], [49, 494], [67, 446], [92, 398], [120, 343], [133, 302], [134, 261], [142, 206], [143, 137], [148, 69], [165, 41]]] };
+    const tapeMask = () => {
+      const w = Math.ceil(TW / 2), h = Math.ceil(TH / 2), cv = document.createElement("canvas"); cv.width = w; cv.height = h;
+      const g = cv.getContext("2d"), im = g.createImageData(w, h), soft = (d, a, b) => { const t = Math.max(0, Math.min(1, (b - d) / (b - a))); return t * t * (3 - 2 * t); };
+      const segs = TAPE_PATH.runs.flatMap((r) => r.slice(1).map((q, i) => [r[i][0], r[i][1], q[0] - r[i][0], q[1] - r[i][1]]));
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const X = (x + 0.5) * TW / w, Y = (y + 0.5) * TH / h; let a = 0, d2 = 1e9;
+        for (const [rx, ry, rr] of TAPE_PATH.reels) a = Math.max(a, soft(Math.hypot(X - rx, Y - ry), rr, rr + 10));
+        for (const [sx, sy, ux, uy] of segs) { const t = Math.max(0, Math.min(1, ((X - sx) * ux + (Y - sy) * uy) / (ux * ux + uy * uy))); d2 = Math.min(d2, (X - sx - t * ux) ** 2 + (Y - sy - t * uy) ** 2); }
+        a = Math.max(a, soft(Math.sqrt(d2), 8, 20)) * (1 - soft(Math.min(X, Y, TW - X, TH - Y), 2, 8));   // nothing at the box's own edge
+        im.data[(y * w + x) * 4 + 3] = Math.round(255 * a);
+      }
+      g.putImageData(im, 0, 0); return `url(${cv.toDataURL("image/png")})`;
+    };
     const tLo = tapeLayer("", T.low), tHi = tapeLayer(" hi", T.high);
+    if (!D.light) { const m = tapeMask(); for (const d of [tLo, tHi]) d.style.webkitMaskImage = d.style.maskImage = m; }
     // the frames, when they are a file of their own (tools/stone-split.py), come once the stone is on screen;
     // until then the reels rest as the plates show them
     let tapeAsked = false;
