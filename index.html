@@ -1292,7 +1292,9 @@ html, body { margin: 0; background: var(--surface-page); color: var(--ink); font
      the stone, gone as it stops */
   .has-stone #stoneFace { position: relative; }   /* on a phone startStone makes it fixed */
   .stone-aura { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1.2s ease; }
-  .stone-aura.on { opacity: 1; }
+  /* it comes up slowly (Denis 2026-12-27: "on the 1st few seconds grain glow jumps in brightness, not slowly increase":
+     in 1.2 s most of it came within half a second, while the page was busy starting the sound) and goes in 1.2 s */
+  .stone-aura.on { opacity: 1; transition: opacity 5s cubic-bezier(.45, 0, .55, 1); }
   .stone-aura > div { position: absolute; inset: 0; }
   .stone-aura > .breathing { animation: stone-aura 6s ease-in-out infinite; }
   @keyframes stone-aura { 0%, 100% { opacity: .83; } 50% { opacity: 1; } }
@@ -12351,8 +12353,9 @@ registerProcessor("demud", DeMud);
       if (!w0 || !D.wide) { b.backgroundImage = ""; b.backgroundBlendMode = ""; return; }
       // the frame's on-screen size, so the background grows with the stone during its entrance
       const r = frame.getBoundingClientRect(), K = D.wideK, w = r.width, h = w * H / W;
-      // playing or stopped: the surroundings dim with the stone (the floor is lit by its glow)
-      const wide = `url(${st.classList.contains("playing") || !D.wideOff ? D.wide : D.wideOff})`;
+      // the stopped stone's ground, always: a page's background cannot fade from one picture to another, and swapping to
+      // the playing one (D.wide, up to 5 of 255 brighter) was a jump on every Play and Stop. The glow lights it now.
+      const wide = `url(${D.wideOff || D.wide})`;
       const size = `${w * K}px ${h * K}px`, pos = `${r.left + window.scrollX - w * (K - 1) / 2}px ${r.top + window.scrollY - h * (K - 1) / 2}px`;
       if (phoneBg) {    // the phone: two screen-sized layers of their own (see phoneBg)
         const [bg, gr] = phoneBg;
@@ -12454,7 +12457,7 @@ registerProcessor("demud", DeMud);
     // grows from 90% to 100% over 3 s, ease-out expo (onload, not decode(): decode never settles in a
     // hidden window)
     {
-      const srcs = [D.low, D.high, D.off, D.wide, D.wideOff].filter(Boolean);
+      const srcs = [D.low, D.high, D.off, D.wideOff || D.wide].filter(Boolean);
       let left = srcs.length;
       const ready = () => { if (--left > 0) return;
         if (!curtain || curtain.classList.contains("gone")) { tapeIn(); startAura(); return; }
@@ -13146,7 +13149,7 @@ registerProcessor("demud", DeMud);
       }
       last = ms;
       if (!frame.clientWidth) { line = null; return; }              // narrow window: the old face is showing
-      if (st.classList.contains("playing") !== !!running) { st.classList.toggle("playing", !!running); fit(); auraPlay(!!running); }
+      if (st.classList.contains("playing") !== !!running) { st.classList.toggle("playing", !!running); auraPlay(!!running); }
       lit.play && lit.play(pressed("playBtn")); lit.mute && lit.mute(pressed("muteBtn"));
       lit.rec && lit.rec(pressed("recBtn")); lit.set && lit.set(pressed("timerBtn"));
       drawTimer();
