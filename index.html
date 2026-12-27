@@ -1288,6 +1288,15 @@ html, body { margin: 0; background: var(--surface-page); color: var(--ink); font
   .stone-stage.playing .stone-breath { animation: stone-breath 6s ease-in-out infinite; }
   @keyframes stone-breath { 0%, 100% { opacity: 0; } 50% { opacity: .45; } }
   .stone-plate.off { opacity: 0; transition: opacity 1.2s ease; }
+  /* the light around the stone (see THE GLOW AROUND THE STONE in startStone): there while it plays, breathing with
+     the stone, gone as it stops */
+  .has-stone #stoneFace { position: relative; }   /* on a phone startStone makes it fixed */
+  .stone-aura { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1.2s ease; }
+  .stone-aura.on { opacity: 1; }
+  .stone-aura > div { position: absolute; inset: 0; }
+  .stone-aura > .breathing { animation: stone-aura 6s ease-in-out infinite; }
+  @keyframes stone-aura { 0%, 100% { opacity: .83; } 50% { opacity: 1; } }
+  .stone-aura canvas { position: absolute; }
   .stone-stage:not(.playing) .stone-plate.off { opacity: 1; }
   .stone-lit { opacity: 0; transition: opacity .083s; pointer-events: none; filter: brightness(1.02) saturate(1.08);
                -webkit-mask: radial-gradient(closest-side, #000 58%, transparent 97%); mask: radial-gradient(closest-side, #000 58%, transparent 97%); }
@@ -12448,7 +12457,7 @@ registerProcessor("demud", DeMud);
       const srcs = [D.low, D.high, D.off, D.wide, D.wideOff].filter(Boolean);
       let left = srcs.length;
       const ready = () => { if (--left > 0) return;
-        if (!curtain || curtain.classList.contains("gone")) { tapeIn(); return; }
+        if (!curtain || curtain.classList.contains("gone")) { tapeIn(); startAura(); return; }
         const DUR = 3000;   // 3 s (Denis 2026-12-03: "make scale 3sec long")
         // the dots leave first (0.3 s); the stone starts 0.3 s after they begin to go (Denis 2026-12-03: "make
         // delay between loader and stone fade in 300ms longer"); the page stays black meanwhile
@@ -12462,13 +12471,148 @@ registerProcessor("demud", DeMud);
           curtain.style.opacity = String(1 - e);
           frame.style.transform = t >= 1 ? "" : `scale(${0.9 + 0.1 * e})`;
           fit();
-          if (t < 1) requestAnimationFrame(tick); else dropCurtain();
+          if (t < 1) requestAnimationFrame(tick); else { dropCurtain(); startAura(); }
         };
         setTimeout(() => { T0 = performance.now(); curtain.classList.add("lifting"); requestAnimationFrame(tick); }, WAIT);
       };
       for (const s of srcs) { const i = new Image(); i.onload = i.onerror = ready; i.src = s; }
       setTimeout(tapeIn, 20000);   // in case the entrance never runs
     }
+    // THE GLOW AROUND THE STONE (Denis 2026-12-27, with a picture of a grainy glowing orb: "i want the glow around the
+    // stone to be realistic. like physical glow grainy aura"; "use colors of the stone"; and, when the first one went
+    // gold to red as his picture does, "i see same orange, ref was for the look, not for the colors"). The light is the
+    // stone's own: the bright plate's light, spread by three soft blurs (2.6, 7.5 and 15.5% of its size), then put
+    // through an S-shaped curve, as film does, so it ends in real black (a plain added blur gave a fog). Its colour is
+    // that of the stone's body right beside it, honey, pink or violet, the same all the way out. The grain is in the
+    // light: as strong as in his picture (13 of 255 in the bright part, less in the dark), none past the glow, standing
+    // still. Painted once, a few rows at a time, after the entrance and again when the window changes size; from then
+    // on only its opacity moves, with the stone's breath (the stone's light falls to 91% between breaths, which such a
+    // curve makes about 83%). It lies over the plates, whose own floor is dark next to the stone, and a little of it
+    // spills over the stone's rim.
+    // How bright (AURA.top): at 225 it was as bright as the stone ("color is too intense. same brightness as stone.
+    // should be delicate. make 30% bright from now"), so 68.
+    const AURA = { spread: [[0.34, 0.026], [0.40, 0.075], [0.26, 0.155]], half: 0.17, top: 68, power: 2.1, hue: [[1, 0.022], [0.02, 0.05], [0.0005, 0.155]], vivid: 1.2,
+                   spill: 0.45, spillIn: 0.016, edge: 69, grain: [[0, 0], [4, 1.5], [20, 6], [60, 11], [110, 13.5], [150, 13.5], [200, 11]],
+                   scale: 2, maxPx: 6e6 };
+    const aura = el("div", "stone-aura"), auraIn = el("div");
+    aura.appendChild(auraIn); host.appendChild(aura);
+    let auraField = null, auraJob = 0, auraRest = 0;
+    const auraPlay = (on) => {
+      clearTimeout(auraRest);
+      if (on) { auraIn.className = ""; void auraIn.offsetWidth; auraIn.className = "breathing"; }   // from the start, in step with .stone-breath
+      else auraRest = setTimeout(() => { auraIn.className = ""; }, 1300);                            // once it has faded out
+      aura.classList.toggle("on", on);
+    };
+    // the light on a coarse grid (it is smooth), and the stone's outline at the plate's own size
+    const auraLight = (im) => {
+      const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
+      const g = cv.getContext("2d", { willReadFrequently: true }); g.drawImage(im, 0, 0, W, H);
+      const px = g.getImageData(0, 0, W, H).data, N = W * H, out = new Uint8Array(N), stack = new Int32Array(N); let top = 0;
+      const dark = (i) => px[i * 4] < AURA.edge && px[i * 4 + 1] < AURA.edge && px[i * 4 + 2] < AURA.edge;
+      const push = (i) => { if (!out[i] && dark(i)) { out[i] = 1; stack[top++] = i; } };
+      for (let x = 0; x < W; x++) { push(x); push(N - 1 - x); }
+      for (let y = 0; y < H; y++) { push(y * W); push(y * W + W - 1); }
+      while (top) { const i = stack[--top], x = i % W; if (x) push(i - 1); if (x < W - 1) push(i + 1); if (i >= W) push(i - W); if (i < N - W) push(i + W); }
+      // the outline, softened by a pixel
+      const mask = new Uint8Array(N);
+      for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+        const i = y * W + x, o = 4 * out[i] + 2 * (out[i - 1] + out[i + 1] + out[i - W] + out[i + W]) + out[i - W - 1] + out[i - W + 1] + out[i + W - 1] + out[i + W + 1];
+        mask[i] = Math.round(255 * (16 - o) / 16);
+      }
+      const unit = D.phone ? 1.28 * W : W, cell = unit / 224, pad = Math.round(0.36 * Math.max(W, H) / cell);
+      const gw = Math.ceil(W / cell) + 2 * pad, gh = Math.ceil(H / cell) + 2 * pad, n = gw * gh;
+      const lin = Float32Array.from({ length: 256 }, (_, v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+      const src = [0, 1, 2, 3].map(() => new Float32Array(n)), sum = [0, 0, 0, 0];
+      for (let y = 0, i = 0; y < H; y++) { const gy = (pad + Math.floor(y / cell)) * gw + pad;
+        for (let x = 0; x < W; x++, i++) if (!out[i]) { const k = gy + Math.floor(x / cell);
+          for (let c = 0; c < 3; c++) { const v = lin[px[i * 4 + c]]; src[c][k] += v; sum[c] += v; } src[3][k]++; sum[3]++; } }
+      for (let c = 0; c < 4; c++) { const m = c < 3 ? cell * cell * sum[c] / sum[3] : cell * cell; for (let i = 0; i < n; i++) src[c][i] /= m; }
+      const blur = (a, sigma) => {              // three running averages each way: as good as a Gaussian, at any width
+        const r = Math.max(1, Math.round((Math.sqrt(4 * sigma * sigma + 1) - 1) / 2)); let A = a, B = new Float32Array(n);
+        const run = (cnt, len, step, line) => { for (let l = 0; l < cnt; l++) { const o = l * line; let s = 0;
+          for (let k = 0; k < Math.min(r, len); k++) s += A[o + k * step];
+          for (let k = 0; k < len; k++) { if (k + r < len) s += A[o + (k + r) * step]; if (k - r - 1 >= 0) s -= A[o + (k - r - 1) * step]; B[o + k * step] = s / (2 * r + 1); } }
+          const t = A === a ? new Float32Array(n) : A; A = B; B = t; };
+        for (let p = 0; p < 3; p++) { run(gh, gw, 1, gw); run(gw, gh, gw, 1); }
+        return A; };
+      const G = new Float32Array(n * 4); let x0 = gw, x1 = 0, y0 = gh, y1 = 0;
+      const mix = (a, parts) => { const o = new Float32Array(n); for (const [w, sp] of parts) { const b = blur(a, sp * 224); for (let i = 0; i < n; i++) o[i] += w * b[i]; } return o; };
+      // how bright: the stone's light spread out, through the curve
+      const lum = new Float32Array(n); for (let i = 0; i < n; i++) lum[i] = (src[0][i] + src[1][i] + src[2][i]) / 3;
+      const E = mix(lum, AURA.spread), hp = AURA.half ** AURA.power;
+      // which colour: that of the stone's body beside it, the same all the way out as the light falls. Every spot counts
+      // alike however bright (the white-hot lights inside washed it out to grey), and the dull brown rim is left out.
+      const deep = blur(src[3], 0.035 * 224);
+      const hue = [0, 1, 2].map((c) => { const a = new Float32Array(n), m = sum[c] / (sum[0] + sum[1] + sum[2]) * 3; for (let i = 0; i < n; i++) if (lum[i] > 0.02) a[i] = src[c][i] * m / lum[i] * Math.max(0, Math.min(1, (deep[i] - 0.8) / 0.15)); return mix(a, AURA.hue); });
+      const enc = (v) => v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055;
+      for (let i = 0; i < n; i++) {
+        const e = Math.max(0, E[i]) ** AURA.power, b = AURA.top * e / (e + hp), t = Math.max(hue[0][i], hue[1][i], hue[2][i]);
+        if (b < 0.05 || t < 1e-7) continue;
+        for (let c = 0; c < 3; c++) G[i * 4 + c] = b * Math.max(0, 1 - AURA.vivid * (1 - enc(Math.max(0, hue[c][i]) / t)));
+      }
+      const inside = blur(src[3], AURA.spillIn * 224);
+      for (let i = 0; i < n; i++) { G[i * 4 + 3] = AURA.spill * Math.max(0, Math.min(1, 2 * (1 - inside[i])));
+        if (Math.max(G[i * 4], G[i * 4 + 1], G[i * 4 + 2]) > 0.5) { const x = i % gw, y = (i - x) / gw; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } }
+      // the grain: soft Gaussian specks, 512 x 512, from its own dice so the music's are left alone
+      const T = 512, z = new Float32Array(T * T); let seed = 20261227;
+      const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return (seed + 1) / 4294967297; };
+      for (let i = 0; i < z.length; i++) z[i] = Math.sqrt(-2 * Math.log(rnd())) * Math.cos(2 * Math.PI * rnd());
+      const speck = new Float32Array(T * T), kn = [0.22, 0.56, 0.22]; let sq = 0;
+      for (let y = 0; y < T; y++) for (let x = 0; x < T; x++) { let v = 0;
+        for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) v += kn[i + 1] * kn[j + 1] * z[((y + j) & 511) * T + ((x + i) & 511)];
+        speck[y * T + x] = v; sq += v * v; }
+      const sd = Math.sqrt(sq / speck.length); for (let i = 0; i < speck.length; i++) speck[i] /= sd;
+      const amount = Float32Array.from({ length: 256 }, (_, v) => { const g = AURA.grain; for (let i = 1; i < g.length; i++) if (v <= g[i][0]) return g[i - 1][1] + (g[i][1] - g[i - 1][1]) * (v - g[i - 1][0]) / (g[i][0] - g[i - 1][0]); return g[g.length - 1][1]; });
+      return { mask, G, gw, gh, cell, pad, speck, amount, box: [(x0 - pad) * cell, (y0 - pad) * cell, (x1 + 1 - pad) * cell, (y1 + 1 - pad) * cell] };   // the box in the stone's own pixels
+    };
+    const paintAura = () => {
+      const F = auraField, job = ++auraJob, fw = frame.clientWidth; if (!F || !fw) return;
+      const k = fw / W, r = host.getBoundingClientRect(), hx = r.left + window.scrollX, hy = r.top + window.scrollY;
+      // only what the page can show, so the glow never makes it scroll
+      const pw = document.documentElement.clientWidth, ph = Math.max(window.innerHeight, document.body.getBoundingClientRect().bottom + window.scrollY);
+      const more = D.phone ? 100 : 0;                                       // under an iPhone's own bars
+      const x0 = Math.max(F.box[0] * k, -hx - more), x1 = Math.min(F.box[2] * k, pw - hx + more), y0 = Math.max(F.box[1] * k, -hy - more), y1 = Math.min(F.box[3] * k, ph - hy + more);
+      if (x1 - x0 < 1 || y1 - y0 < 1) return;
+      const sc = Math.min(Math.max(1, window.devicePixelRatio || 1), AURA.scale, Math.sqrt(AURA.maxPx / ((x1 - x0) * (y1 - y0))));
+      const cw = Math.floor((x1 - x0) * sc), ch = Math.floor((y1 - y0) * sc), cv = document.createElement("canvas"); cv.width = cw; cv.height = ch;
+      const pc = (v, of) => 100 * v / of + "%", s = cv.style;                // in shares of the stone's frame, so it follows a resize until repainted
+      s.left = pc(x0, fw); s.top = pc(y0, r.height); s.width = pc(cw / sc, fw); s.height = pc(ch / sc, r.height);
+      const g = cv.getContext("2d"), { G, gw, gh, mask, speck, amount } = F, per = 1 / (sc * k), row = new Float32Array(gw * 4); let y = 0;
+      const step = () => {
+        if (job !== auraJob) return;
+        const t = performance.now();
+        while (y < ch && performance.now() - t < 5) {
+          const rows = Math.min(16, ch - y), im = g.createImageData(cw, rows), d = im.data;
+          for (let j = 0, o = 0; j < rows; j++) {
+            const Y = y0 / k + (y + j + 0.5) * per, gy = Math.max(0, Math.min(gh - 1.001, Y / F.cell + F.pad - 0.5)), a = gy | 0, fy = gy - a, Yi = Math.floor(Y - 0.5), Yf = Y - 0.5 - Yi, inY = Yi >= 0 && Yi < H - 1;
+            for (let i = 0, p = a * gw * 4; i < row.length; i++, p++) row[i] = G[p] + fy * (G[p + gw * 4] - G[p]);
+            for (let x = 0; x < cw; x++, o += 4) {
+              const X = x0 / k + (x + 0.5) * per, gx = Math.max(0, Math.min(gw - 1.001, X / F.cell + F.pad - 0.5)), b = gx | 0, fx = gx - b, q = b * 4;
+              let R = row[q] + fx * (row[q + 4] - row[q]), Gr = row[q + 1] + fx * (row[q + 5] - row[q + 1]), B = row[q + 2] + fx * (row[q + 6] - row[q + 2]), m = 0;
+              const Xi = Math.floor(X - 0.5);
+              if (inY && Xi >= 0 && Xi < W - 1) { const e = Yi * W + Xi, Xf = X - 0.5 - Xi, u = mask[e] + Xf * (mask[e + 1] - mask[e]), v = mask[e + W] + Xf * (mask[e + W + 1] - mask[e + W]); m = (u + Yf * (v - u)) / 255; }
+              if (m > 0) { const keep = 1 - m + m * (row[q + 3] + fx * (row[q + 7] - row[q + 3])); if (keep < 0.004) continue; R *= keep; Gr *= keep; B *= keep; }
+              const lev = Math.max(R, Gr, B); if (lev < 0.4) continue;
+              // a little more opaque than bright, so the dark ground does not show through and brown it
+              const sd = amount[lev | 0] * (1 - 0.75 * m), nz = sd * speck[((y + j) & 511) * 512 + (x & 511)], al = Math.min(255, lev * (1.6 - 0.6 * m) + 2 * sd * (1 - m)), f = 255 / al;
+              d[o] = f * (R + nz * (0.25 + 0.75 * R / lev)); d[o + 1] = f * (Gr + nz * (0.25 + 0.75 * Gr / lev)); d[o + 2] = f * (B + nz * (0.25 + 0.75 * B / lev)); d[o + 3] = al;
+            }
+          }
+          g.putImageData(im, 0, y); y += rows;
+        }
+        if (y < ch) setTimeout(step, 8); else auraIn.replaceChildren(cv);
+      };
+      step();
+    };
+    let auraAsked = false;
+    const startAura = () => {
+      if (auraAsked) return; auraAsked = true;
+      const im = new Image();
+      im.onload = () => { auraField = auraLight(im); paintAura();
+        let wait = 0; const again = () => { clearTimeout(wait); wait = setTimeout(paintAura, 250); };
+        window.addEventListener("resize", again); };
+      im.src = D.high || D.low;
+    };
     // a pressed key sinks, then glows (Denis 2026-12-02: "buttons pressing transitions, not just on off jump";
     // his picks: all six keys, the glow only once the key is down; speed tried on a test page and set at
     // 0.083 s one way, "Speed is right"). Each key is its own glass block that moves down whole into a space
@@ -12918,7 +13062,7 @@ registerProcessor("demud", DeMud);
       }
       last = ms;
       if (!frame.clientWidth) { line = null; return; }              // narrow window: the old face is showing
-      if (st.classList.contains("playing") !== !!running) { st.classList.toggle("playing", !!running); fit(); }
+      if (st.classList.contains("playing") !== !!running) { st.classList.toggle("playing", !!running); fit(); auraPlay(!!running); }
       lit.play && lit.play(pressed("playBtn")); lit.mute && lit.mute(pressed("muteBtn"));
       lit.rec && lit.rec(pressed("recBtn")); lit.set && lit.set(pressed("timerBtn"));
       drawTimer();
