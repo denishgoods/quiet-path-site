@@ -12484,21 +12484,20 @@ registerProcessor("demud", DeMud);
     // stone's own: the bright plate's light, spread by three soft blurs (2.6, 7.5 and 15.5% of its size), then put
     // through an S-shaped curve, as film does, so it ends in real black (a plain added blur gave a fog). Its colour is
     // that of the stone's body right beside it, honey, pink or violet, the same all the way out. The grain is in the
-    // light: as strong as in his picture (13 of 255 in the bright part, less in the dark), none past the glow, standing
-    // still. Painted once, a few rows at a time, after the entrance and again when the window changes size; from then
-    // on only its opacity moves, with the stone's breath (the stone's light falls to 91% between breaths, which such a
+    // light: as strong as in his picture (13 of 255 in the bright part, less in the dark), none past the glow; it drifts
+    // slowly, see THE DRIFTING GRAIN below. The glow's opacity moves with the stone's breath (the stone's light falls to 91% between breaths, which such a
     // curve makes about 83%). It lies over the plates, whose own floor is dark next to the stone, and a little of it
     // spills over the stone's rim.
     // How bright (AURA.top): at 225 it was as bright as the stone ("color is too intense. same brightness as stone.
     // should be delicate. make 30% bright from now"), so 68.
     const AURA = { spread: [[0.34, 0.026], [0.40, 0.075], [0.26, 0.155]], half: 0.17, top: 68, power: 2.1, hue: [[1, 0.022], [0.02, 0.05], [0.0005, 0.155]], vivid: 1.2,
                    spill: 0.45, spillIn: 0.016, edge: 69, grain: [[0, 0], [4, 1.5], [20, 6], [60, 11], [110, 13.5], [150, 13.5], [200, 11]],
-                   scale: 2, maxPx: 6e6 };
+                   scale: 2, maxPx: 6e6, share: 0.2, life: 4, size: 1.5, strong: 1.6, fps: 20 };
     const aura = el("div", "stone-aura"), auraIn = el("div");
     aura.appendChild(auraIn); host.appendChild(aura);
-    let auraField = null, auraJob = 0, auraRest = 0;
+    let auraField = null, auraJob = 0, auraRest = 0, auraOn = false, driftOn = () => {};
     const auraPlay = (on) => {
-      clearTimeout(auraRest);
+      clearTimeout(auraRest); auraOn = on; if (on) driftOn();
       if (on) { auraIn.className = ""; void auraIn.offsetWidth; auraIn.className = "breathing"; }   // from the start, in step with .stone-breath
       else auraRest = setTimeout(() => { auraIn.className = ""; }, 1300);                            // once it has faded out
       aura.classList.toggle("on", on);
@@ -12563,8 +12562,88 @@ registerProcessor("demud", DeMud);
         speck[y * T + x] = v; sq += v * v; }
       const sd = Math.sqrt(sq / speck.length); for (let i = 0; i < speck.length; i++) speck[i] /= sd;
       const amount = Float32Array.from({ length: 256 }, (_, v) => { const g = AURA.grain; for (let i = 1; i < g.length; i++) if (v <= g[i][0]) return g[i - 1][1] + (g[i][1] - g[i - 1][1]) * (v - g[i - 1][0]) / (g[i][0] - g[i - 1][0]); return g[g.length - 1][1]; });
-      return { mask, G, gw, gh, cell, pad, speck, amount, box: [(x0 - pad) * cell, (y0 - pad) * cell, (x1 + 1 - pad) * cell, (y1 + 1 - pad) * cell] };   // the box in the stone's own pixels
+      return { mask, G, gw, gh, cell, pad, z, speck, amount, box: [(x0 - pad) * cell, (y0 - pad) * cell, (x1 + 1 - pad) * cell, (y1 + 1 - pad) * cell] };   // the box in the stone's own pixels
     };
+    // THE DRIFTING GRAIN (Denis 2026-12-27: "can we make grain to be slowly animated? not all at once as film grain but
+    // 20% grains slowly fade out in one place and appear on another. slow drift, not steppy"). The fine grain stands still.
+    // Over it lies a second set, half as large again (AURA.size) and stronger (AURA.strong), the dark ones at half: each
+    // of its places has a clock of its own and is lit for a fifth of its round (AURA.share), coming up and going down
+    // again over about 4 s (AURA.life, each up to a quarter faster or slower), then another place. (The first try faded
+    // a fifth of the fine grain itself over 6 s: "cant see grain moving". Of three strengths he picked the finest.)
+    // Drawn by the graphics card (WebGL): first a 512 x 512 tile of both sets as they are now, then the glow with it, by
+    // the same sums as paintAura's, 20 times a second, only while it plays. Without WebGL, or for someone who asked
+    // their device for less motion, the grain stands still (paintAura's own painting).
+    let drift = null, driftNo = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const makeDrift = () => {
+      const F = auraField, cv = document.createElement("canvas"), T = 512;
+      const gl = cv.getContext("webgl", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: "low-power" });
+      if (!gl) return null;
+      const vs = "attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }";
+      const num = (v) => { v = String(+v.toFixed(6)); return /[.e]/.test(v) ? v : v + ".0"; };
+      const amount = AURA.grain.slice(1).map(([x, y], i) => { const [a, b] = AURA.grain[i]; return `${num(y - b)} * clamp((v - ${num(a)}) / ${num(x - a)}, 0.0, 1.0)`; }).join(" + ");
+      const tile = `precision highp float; uniform sampler2D uZ; uniform float uT;
+        vec2 to(float i) { return floor(fract(vec2(0.5) + i * vec2(0.7548777, 0.5698403)) * 512.0) / 512.0; }
+        vec2 grain(vec2 q) {
+          vec4 c = texture2D(uZ, q); float u = c.g + uT * (0.75 + 0.5 * c.b), i = floor(u), f = (u - i) / ${num(AURA.share)};
+          float a = texture2D(uZ, q + to(i)).r - 0.5, w = f < 1.0 ? sin(3.14159265 * f) : 0.0;
+          return vec2(c.r - 0.5, (a < 0.0 ? -0.5 : 1.0) * (0.09 + abs(a)) * w * w); }
+        void main() { vec2 q = gl_FragCoord.xy / 512.0, v = vec2(0.0); float d = 1.0 / 512.0;
+          v += 0.3136 * grain(q);
+          v += 0.1232 * (grain(q + vec2(d, 0.0)) + grain(q - vec2(d, 0.0)) + grain(q + vec2(0.0, d)) + grain(q - vec2(0.0, d)));
+          v += 0.0484 * (grain(q + vec2(d, d)) + grain(q - vec2(d, d)) + grain(q + vec2(d, -d)) + grain(q + vec2(-d, d)));
+          gl_FragColor = vec4(0.5 + v / 0.4104, 0.0, 1.0); }`;                    // 0.4104: what the softening leaves of its strength
+      const glow = `precision highp float; uniform sampler2D uG, uM, uN; uniform vec4 uAt; uniform vec2 uGrid, uPlate, uCell; uniform float uH, uTop, uSize;
+        float amount(float v) { return ${amount}; }
+        void main() {
+          vec2 px = vec2(gl_FragCoord.x, uH - gl_FragCoord.y), P = uAt.xy + px * uAt.zw;
+          vec4 g = texture2D(uG, (P / uCell.x + uCell.y) / uGrid); vec3 c = g.rgb * uTop;
+          float m = P.x > 0.5 && P.y > 0.5 && P.x < uPlate.x - 0.5 && P.y < uPlate.y - 0.5 ? texture2D(uM, P / uPlate).r : 0.0;
+          c *= 1.0 - m + m * g.a;
+          float lev = max(c.r, max(c.g, c.b)); if (lev < 0.4) { gl_FragColor = vec4(0.0); return; }
+          float sd = amount(lev) * (1.0 - 0.75 * m), n = sd * 8.0 * (${num(Math.sqrt(1 - AURA.share))} * (texture2D(uN, px / 512.0).r - 0.5) + ${num(AURA.strong)} * (texture2D(uN, px / (512.0 * uSize)).g - 0.5));
+          float al = min(255.0, lev * (1.6 - 0.6 * m) + 2.0 * sd * (1.0 - m));
+          gl_FragColor = vec4(clamp(c + n * (0.25 + 0.75 * c / lev), 0.0, al), al) / 255.0; }`;
+      const prog = (fs) => { const p = gl.createProgram();
+        for (const [t, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const h = gl.createShader(t); gl.shaderSource(h, src); gl.compileShader(h); gl.attachShader(p, h); }
+        gl.bindAttribLocation(p, 0, "p"); gl.linkProgram(p); return gl.getProgramParameter(p, gl.LINK_STATUS) ? p : null; };
+      const A = prog(tile), B = prog(glow); if (!A || !B) return null;
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      const tex = (unit, w, h, fmt, data, filter, wrap) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t);
+        gl.texImage2D(gl.TEXTURE_2D, 0, fmt, w, h, 0, fmt, gl.UNSIGNED_BYTE, data);
+        for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, filter);
+        for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, wrap); return t; };
+      // the light's grid, the stone's outline, the grains (each one's strength, where its clock starts, how fast it runs)
+      let most = 1; for (let i = 0; i < F.G.length; i++) if (i % 4 < 3 && F.G[i] > most) most = F.G[i];
+      tex(0, F.gw, F.gh, gl.RGBA, Uint8Array.from(F.G, (v, i) => Math.round(255 * (i % 4 < 3 ? v / most : v))), gl.LINEAR, gl.CLAMP_TO_EDGE);
+      tex(1, W, H, gl.LUMINANCE, F.mask, gl.LINEAR, gl.CLAMP_TO_EDGE);
+      const zs = new Uint8Array(T * T * 4); let seed = 7;
+      const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed >>> 24; };
+      for (let i = 0; i < T * T; i++) { zs[i * 4] = Math.max(0, Math.min(255, Math.round(255 * (0.5 + F.z[i] / 8)))); zs[i * 4 + 1] = rnd(); zs[i * 4 + 2] = rnd(); zs[i * 4 + 3] = 255; }
+      tex(2, T, T, gl.RGBA, zs, gl.NEAREST, gl.REPEAT);
+      const now = tex(3, T, T, gl.RGBA, null, gl.LINEAR, gl.REPEAT), fb = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, now, 0);
+      const ua = (n) => gl.getUniformLocation(A, n), ub = (n) => gl.getUniformLocation(B, n), uT = ua("uT"), uAt = ub("uAt"), uH = ub("uH"), uSize = ub("uSize");
+      gl.useProgram(A); gl.uniform1i(ua("uZ"), 2);
+      gl.useProgram(B); gl.uniform1i(ub("uG"), 0); gl.uniform1i(ub("uM"), 1); gl.uniform1i(ub("uN"), 3); gl.uniform1f(ub("uTop"), most);
+      gl.uniform2f(ub("uGrid"), F.gw, F.gh); gl.uniform2f(ub("uPlate"), W, H); gl.uniform2f(ub("uCell"), F.cell, F.pad);
+      let place = null, t = 0, last = 0, timer = 0;
+      const draw = () => {
+        if (!place || gl.isContextLost()) return;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, T, T); gl.useProgram(A); gl.uniform1f(uT, t * AURA.share / AURA.life); gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, cv.width, cv.height); gl.useProgram(B);
+        gl.uniform4f(uAt, place[0], place[1], place[2], place[2]); gl.uniform1f(uH, cv.height); gl.uniform1f(uSize, place[3]); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      };
+      const tick = (ms) => { timer = 0; if (drift !== me) return;
+        t += Math.min(0.25, Math.max(0, (ms - last) / 1000)); last = ms; draw();            // a hidden page picks up where it was
+        if (auraOn || aura.classList.contains("on") || auraIn.className) timer = setTimeout(() => requestAnimationFrame(tick), 1000 / AURA.fps - 8); };
+      const me = { cv, paint(cw, ch, x, y, per, size) { if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; } place = [x, y, per, size]; draw(); },
+                   run() { if (!timer) { last = performance.now(); timer = setTimeout(() => requestAnimationFrame(tick), 0); } } };
+      cv.addEventListener("webglcontextlost", (e) => { e.preventDefault(); if (drift === me) { drift = null; driftNo = true; paintAura(); } });
+      cv.addEventListener("webglcontextrestored", () => { driftNo = false; paintAura(); });
+      return me;
+    };
+    driftOn = () => { if (drift) drift.run(); };
     const paintAura = () => {
       const F = auraField, job = ++auraJob, fw = frame.clientWidth; if (!F || !fw) return;
       const k = fw / W, r = host.getBoundingClientRect(), hx = r.left + window.scrollX, hy = r.top + window.scrollY;
@@ -12574,10 +12653,15 @@ registerProcessor("demud", DeMud);
       const x0 = Math.max(F.box[0] * k, -hx - more), x1 = Math.min(F.box[2] * k, pw - hx + more), y0 = Math.max(F.box[1] * k, -hy - more), y1 = Math.min(F.box[3] * k, ph - hy + more);
       if (x1 - x0 < 1 || y1 - y0 < 1) return;
       const sc = Math.min(Math.max(1, window.devicePixelRatio || 1), AURA.scale, Math.sqrt(AURA.maxPx / ((x1 - x0) * (y1 - y0))));
-      const cw = Math.floor((x1 - x0) * sc), ch = Math.floor((y1 - y0) * sc), cv = document.createElement("canvas"); cv.width = cw; cv.height = ch;
+      if (!drift && !driftNo) { try { drift = makeDrift(); } catch (e) { drift = null; } driftNo = !drift; }
+      const cw = Math.floor((x1 - x0) * sc), ch = Math.floor((y1 - y0) * sc), cv = drift ? drift.cv : document.createElement("canvas");
       const pc = (v, of) => 100 * v / of + "%", s = cv.style;                // in shares of the stone's frame, so it follows a resize until repainted
       s.left = pc(x0, fw); s.top = pc(y0, r.height); s.width = pc(cw / sc, fw); s.height = pc(ch / sc, r.height);
-      const g = cv.getContext("2d"), { G, gw, gh, mask, speck, amount } = F, per = 1 / (sc * k), row = new Float32Array(gw * 4); let y = 0;
+      const per = 1 / (sc * k);
+      if (drift) { drift.paint(cw, ch, x0 / k, y0 / k, per, AURA.size * sc / 2); if (cv.parentNode !== auraIn) auraIn.replaceChildren(cv); if (auraOn) drift.run(); return; }
+      // standing still: painted here, a few rows at a time
+      cv.width = cw; cv.height = ch;
+      const g = cv.getContext("2d"), { G, gw, gh, mask, speck, amount } = F, row = new Float32Array(gw * 4); let y = 0;
       const step = () => {
         if (job !== auraJob) return;
         const t = performance.now();
@@ -12608,7 +12692,7 @@ registerProcessor("demud", DeMud);
     const startAura = () => {
       if (auraAsked) return; auraAsked = true;
       const im = new Image();
-      im.onload = () => { auraField = auraLight(im); paintAura();
+      im.onload = () => { auraField = auraLight(im); setTimeout(paintAura, 30);
         let wait = 0; const again = () => { clearTimeout(wait); wait = setTimeout(paintAura, 250); };
         window.addEventListener("resize", again); };
       im.src = D.high || D.low;
