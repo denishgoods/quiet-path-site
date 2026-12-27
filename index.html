@@ -12085,9 +12085,9 @@ registerProcessor("demud", DeMud);
     $(`mute-${i}`).setAttribute("aria-pressed", String(layer.muted));
   }
 
-  // THE STONE'S SCREENS: redrawn 10 times a second, so they step like an old
-  // display; the field recording's name runs 3 characters a second; a touched
-  // knob stays up for 2 s. (The old front face had a dot screen of its own,
+  // THE STONE'S SCREENS: read 10 times a second, so they step like an old
+  // display; the field recording's name runs 3 characters a second, sliding a
+  // dot at a time (see runLine); a touched knob stays up for 2 s. (The old front face had a dot screen of its own,
   // hidden behind the stone since 2026-12-08; removed 2026-12-12.)
   //   Characters are 5x7 dot patterns in the manner of an LCD / VFD character
   // module (drawn here, not copied from a font file); anything outside the
@@ -12823,23 +12823,50 @@ registerProcessor("demud", DeMud);
     const put = (str, x, y) => { for (const ch of screenText(str)) { const rows = GLYPHS3[ch] || GLYPHS3[" "];
       rows.forEach((row, ry) => { for (let rx = 0; rx < 3; rx++) if (row[rx] === "#") { const X = x + rx, Y = y + ry;
         if (X >= 0 && X < COLS && Y >= 0 && Y < ROWS) V[Y * COLS + X] = 1; } }); x += 4; } };
-    const drawScreen = (ms) => {
-      V.fill(0);
-      const [clock, doing] = $("roTime").textContent.split(" / ");
-      if (ms - screenTouch.at < SCREEN.touchMs) {
-        put(screenTouch.name, 1, 1); const v = screenText(String(screenTouch.text)); put(v, COLS - v.length * 4, 1);
-      } else put(clock || "00:00", 1, 1);
+    // THE RUNNING LINE SLIDES A DOT AT A TIME, each dot fading over to the next (Denis, 2026-12-27, of a dot sign in a
+    // film: "it's smoother and more crafty"; he picked this of two moving drafts). It jumped a whole letter before,
+    // three times a second; the reading speed is the same. The dots add up, so half way between two positions is half
+    // of each picture: a new picture is made only when the line has moved a whole dot, and every frame in between is
+    // three copies. What stands still is drawn once, when it changes.
+    const sheetOf = () => { const cv = document.createElement("canvas"); cv.width = scr.width; cv.height = scr.height; const x = cv.getContext("2d"); x.scale(DPR, DPR); return { cv, x, at: -1 }; };
+    const still = sheetOf(), slide = [sheetOf(), sheetOf()];
+    const light = ({ x }) => { x.clearRect(0, 0, sw, sh); x.globalCompositeOperation = "lighter";
+      for (let i = 0; i < V.length; i++) { const cv = stamps[near[i]]; if (V[i] && cv.ready) x.drawImage(cv, PT[i * 2] - bx0 - SH, PT[i * 2 + 1] - by0 - SH, SH * 2, SH * 2); }
+      x.globalCompositeOperation = "source-over"; };
+    let line = null, lineAt = 0, stillKey = "";
+    const readScreen = (ms) => {                  // what the screen says; true when the standing part has changed
+      const [clock, doing] = $("roTime").textContent.split(" / "), ready = stamps.every((c) => c.ready);
+      const touched = ms - screenTouch.at < SCREEN.touchMs, said = $("fieldCreditText").textContent;
+      const right = touched ? screenText(String(screenTouch.text)) : "", top = touched ? screenTouch.name : clock || "00:00";
       // the second line: the recorder, the field recording's name running past, or what it is doing
-      if (recState !== "idle" || ms < recShownUntil) put($("recText").textContent, 1, 7);
+      let low = doing || "", run = "";
+      if (recState !== "idle" || ms < recShownUntil) low = $("recText").textContent;
       else if (running && !$("fieldCredit").hidden) {
         // the last " / ", the one before the author, is his symbols
-        const said = $("fieldCreditText").textContent, cut = said.lastIndexOf(" / ");
-        const msg = said.slice(0, cut) + " " + screenRun.marks + " " + said.slice(cut + 3), win = Math.floor(COLS / 4), cells = msg.length + win;
-        const step = Math.floor(((ms - screenRun.t0) / 1000) * SCREEN.runRate) % cells;
-        put((" ".repeat(win) + msg + " ".repeat(win)).substr(step, win + 1), 1, 7);
-      } else put(doing || "", 1, 7);
-      g.clearRect(0, 0, sw, sh); g.globalCompositeOperation = "lighter";
-      for (let i = 0; i < V.length; i++) { const cv = stamps[near[i]]; if (V[i] && cv.ready) g.drawImage(cv, PT[i * 2] - bx0 - SH, PT[i * 2 + 1] - by0 - SH, SH * 2, SH * 2); }
+        const cut = said.lastIndexOf(" / ");
+        low = ""; run = screenText(said.slice(0, cut) + " " + screenRun.marks + " " + said.slice(cut + 3));
+      }
+      if (!run) line = null;
+      else if (!line || line.run !== run || line.ready !== ready) { line = { run, ready, chars: " ".repeat(Math.floor(COLS / 4)) + run }; slide[0].at = slide[1].at = -1; }
+      const key = [top, right, low, !!run, ready].join("\n");
+      if (key === stillKey) return false;
+      stillKey = key; V.fill(0); put(top, 1, 1); if (right) put(right, COLS - right.length * 4, 1); put(low, 1, 7);
+      light(still); return true;
+    };
+    // the line moved on by n whole dots; the first and last column stay dark, as the margin of the clock's line
+    const lineStep = (n) => {
+      const sh2 = slide[n % 2], cols = line.chars.length * 4; if (sh2.at === n) return sh2; sh2.at = n; V.fill(0);
+      for (let X = 1; X < COLS - 1; X++) { const c = (n + X - 1) % cols, rows = GLYPHS3[line.chars[c >> 2]] || GLYPHS3[" "];
+        for (let y = 0; y < 5; y++) if (rows[y][c & 3] === "#") V[(7 + y) * COLS + X] = 1; }
+      light(sh2); return sh2;
+    };
+    const paint = (ms) => {
+      g.clearRect(0, 0, sw, sh); g.globalCompositeOperation = "lighter"; g.drawImage(still.cv, 0, 0, sw, sh);
+      if (line) {
+        const p = Math.max(0, ms - screenRun.t0) / 1000 * SCREEN.runRate * 4, n = Math.floor(p), f = p - n, k = f * f * (3 - 2 * f);
+        g.globalAlpha = 1 - k; g.drawImage(lineStep(n).cv, 0, 0, sw, sh);
+        g.globalAlpha = k; g.drawImage(lineStep(n + 1).cv, 0, 0, sw, sh); g.globalAlpha = 1;
+      }
       g.globalCompositeOperation = "source-over";
     };
 
@@ -12885,15 +12912,19 @@ registerProcessor("demud", DeMud);
     let last = 0;
     const tick = (ms) => {
       requestAnimationFrame(tick);
-      if (ms - last < 1000 / SCREEN.fps) return; last = ms;
-      if (!frame.clientWidth) return;              // narrow window: the old face is showing
+      if (ms - last < 1000 / SCREEN.fps) {         // in between, only the running line moves, at most 60 times a second
+        if (line && ms - lineAt > 14) { lineAt = ms; paint(ms); }
+        return;
+      }
+      last = ms;
+      if (!frame.clientWidth) { line = null; return; }              // narrow window: the old face is showing
       if (st.classList.contains("playing") !== !!running) { st.classList.toggle("playing", !!running); fit(); }
       lit.play && lit.play(pressed("playBtn")); lit.mute && lit.mute(pressed("muteBtn"));
       lit.rec && lit.rec(pressed("recBtn")); lit.set && lit.set(pressed("timerBtn"));
       drawTimer();
       knobs.forEach((d) => d());
       if (running && !D.light && ms - tapeAt >= 1000 / 12) { tapeAt = ms; tapeStep(); }
-      drawScreen(ms);
+      const was = !!line; if (readScreen(ms) || line || was) { lineAt = ms; paint(ms); }
     };
     requestAnimationFrame(tick);
   }
