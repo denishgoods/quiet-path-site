@@ -4345,7 +4345,7 @@ if (location.hostname === "quiet-path.app") {
   const FIELD_BAN_KEY = "ambient-engine.field-banned";
   const fieldBanned = (() => { try { return new Set(JSON.parse(localStorage.getItem(FIELD_BAN_KEY) || "[]")); }
                                catch (e) { return new Set(); } })();
-  let fieldBus = null, fieldVerb = null, fieldDry = null, fieldWet = null;
+  let fieldBus = null, fieldStop = null, fieldVerb = null, fieldDry = null, fieldWet = null;
   // Its own small space, and not the music's, for two reasons: that reverb
   // returns INSIDE the Terekke band, so a blackbird's halo at 4 kHz would be
   // cut away from the blackbird, and its level follows the Reverb knob, which
@@ -4366,7 +4366,31 @@ if (location.hostname === "quiet-path.app") {
   //
   // Small and short on purpose: outdoors is early reflections and a quick
   // decay, not a hall. 2 s at 50 ms is a clearing in a wood.
-  const FIELD_VERB = { room: 50, decaySec: 2.0, tone: 0.8, early: 0.5, wet: 0.35 };
+  const FIELD_VERB = { room: 50, decaySec: 2.0, tone: 0.8, early: 0.5, wet: 0.35, wetTop: 0.55,
+                       drift: { seed: 149, baseSec: 420, octaves: 2, sd: 0.25, everySec: 0.5 } };
+  // THE AMOUNT DRIFTS (Denis, 2026-12-30: "make reverb for field recordings be
+  // linked to LFO ... increase reverb by 20% more and back very slowly and
+  // unevenly. So there's no link between particular field recording and
+  // amount. It's just drifting no matter what's underneath"). From the 35% it
+  // always had up to 55% and back. Not a sine, which comes round evenly: the
+  // engine's own slow drift (driftNoise) with two octaves at 7 and 14
+  // minutes, so each climb and fall takes its own time: measured over 200
+  // sessions, 5 to 15 minutes each, never faster than 8 points a minute. It reads the clock
+  // and nothing else, so it knows nothing of the recording playing.
+  function fieldWetAt(t) {
+    const D = FIELD_VERB.drift; let s = 0;
+    for (let k = 0; k < D.octaves; k++)
+      s += driftNoise(((t || 0) + DRIFT_OFFSET) / (D.baseSec * Math.pow(2, k)), D.seed + k * 101) - 0.5;
+    return FIELD_VERB.wet + (FIELD_VERB.wetTop - FIELD_VERB.wet) * normalCdf(s / D.sd);
+  }
+  let fieldWetNext = 0;
+  function fieldWetTick(now) {
+    if (now < fieldWetNext && fieldWetNext - now < 5) return;
+    fieldWetNext = now + FIELD_VERB.drift.everySec;
+    const x = fieldWetAt(now);
+    fieldDry.gain.setTargetAtTime(revDry(x), now, 1);
+    fieldWet.gain.setTargetAtTime(revWet(x), now, 1);
+  }
   const field = { cur: null, next: null, loading: false, switchAt: 0, retryAt: 0, token: 0,
                   catIdx: Math.floor(Math.random() * FIELD_TURNS.length) };
 
@@ -4374,18 +4398,19 @@ if (location.hostname === "quiet-path.app") {
   // 2.5 kHz high cut, for the birdsong at 2-8 kHz; measured, the top of the
   // mix was then nothing but noise, and moving the beds and the hiss inside
   // took music over noise on a phone from 5.9 to 10.5 dB. Gently darkened,
-  // with a little of its own reverb as a halo; it follows Volume and the
-  // fade on Stop like everything else.
+  // with a little of its own reverb as a halo; it follows Volume, and
+  // Stop shuts it like every other source (STOP).
   function ensureFieldNodes() {
     if (fieldBus) return;
     fieldBus = audioCtx.createGain();
     fieldBus.gain.value = 0;
     const hp = audioCtx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 90;  hp.Q.value = -3.01;
     const lp = audioCtx.createBiquadFilter(); lp.type = "lowpass";  lp.frequency.value = 7000; lp.Q.value = -3.01;
-    fieldBus.connect(hp); hp.connect(lp);
+    fieldStop = stopGate("field");   // (STOP)
+    fieldBus.connect(fieldStop); fieldStop.connect(hp); hp.connect(lp);
     // equal power, so the bed keeps its level as it moves back into the space
-    fieldDry = audioCtx.createGain(); fieldDry.gain.value = revDry(FIELD_VERB.wet);
-    fieldWet = audioCtx.createGain(); fieldWet.gain.value = revWet(FIELD_VERB.wet);
+    fieldDry = audioCtx.createGain(); fieldDry.gain.value = revDry(fieldWetAt(audioCtx.currentTime));
+    fieldWet = audioCtx.createGain(); fieldWet.gain.value = revWet(fieldWetAt(audioCtx.currentTime));
     lp.connect(fieldDry); fieldDry.connect(bandIn);
     fieldVerb = buildSignalsmithReverb(audioCtx, { room: FIELD_VERB.room, decaySec: FIELD_VERB.decaySec,
                                                    tone: FIELD_VERB.tone, early: FIELD_VERB.early });
@@ -4475,6 +4500,7 @@ if (location.hostname === "quiet-path.app") {
     }
     ensureFieldNodes();
     fieldBus.gain.setTargetAtTime(amt, now, 0.5);
+    fieldWetTick(now);
     if (!field.switchAt) field.switchAt = now + FIELD.firstDelay;
     if (!field.next && !field.loading && now >= field.switchAt - FIELD.preload && now >= field.retryAt) loadNextField();
     if (field.next && now >= field.switchAt) startFieldBed(now);
@@ -4577,7 +4603,8 @@ if (location.hostname === "quiet-path.app") {
     if (cloud.gain) return;
     cloud.gain = audioCtx.createGain();
     cloud.gain.gain.value = 0.0001;
-    cloud.gain.connect(tapeInput);       // past the capture point, so never recorded again
+    const cs = stopGate("memory");   // (STOP)
+    cloud.gain.connect(cs); cs.connect(tapeInput);       // past the capture point, so never recorded again
   }
 
   function cloudGrainGap(amt) {
@@ -4690,7 +4717,8 @@ if (location.hostname === "quiet-path.app") {
     rewind.lp = audioCtx.createBiquadFilter(); rewind.lp.type = "lowpass";
     rewind.lp.frequency.value = REWIND.lpHz; rewind.lp.Q.value = qdB(0.7071);
     rewind.gain = audioCtx.createGain(); rewind.gain.gain.value = 1;
-    rewind.lp.connect(rewind.gain); rewind.gain.connect(tapeInput);
+    const rs = stopGate("rewind");   // (STOP)
+    rewind.lp.connect(rewind.gain); rewind.gain.connect(rs); rs.connect(tapeInput);
     rewind.meter = audioCtx.createAnalyser(); rewind.meter.fftSize = 2048; musicBus.connect(rewind.meter);
     rewind.buf = new Float32Array(rewind.meter.fftSize);
   }
@@ -4870,7 +4898,61 @@ if (location.hostname === "quiet-path.app") {
     g.cancelScheduledValues(0);
     g.setValueCurveAtTime(fadeCurve(from, to), now, sec);
   }
-  const FADE_OUT_SEC = 4.0;
+  // STOP LETS THE ECHO AND THE REVERB RING (Denis, 2026-12-04: "when i press
+  // stop we should hear only fading verb and delay. not just volume goes down
+  // while it keep playing"). Stop used to pull the whole output down over
+  // a fixed 4 s (FADE_OUT_SEC, gone) while the notes, the hiss and the field went on under it.
+  // Now every way sound comes INTO the effects passes a stop gate. On Stop
+  // they all close in STOP.cutSec (a quarter sine, so nothing clicks) and the
+  // echoes and reverbs are left to ring out on their own, at their own level;
+  // once what is left has died away (under STOP.floorDb, or STOP.underDb
+  // under where it was at the press) or after STOP.maxSec, the transport
+  // fade takes the last of it in STOP.endSec and the audio sleeps.
+  //   The gates: musicBus itself (pads in the Room space, short loops,
+  //   melody, arp, the freeze, and everything that listens to the bus: the
+  //   tape, the mirrors, the spectral delay, the memory's capture); the pads
+  //   before their own way into the echo (Cloud); the melody before its
+  //   sends; and what plays without passing either: the memory's grains, the
+  //   rewind, the waveset stretch, the spectral freeze, the fade loop, the
+  //   field, the grain, the crackle, the wind and the hush. The mirrors and
+  //   the spectral delay are delays (feedback 0.45 and 0.5), so they ring.
+  const STOP = { cutSec: 0.3, floorDb: -70, underDb: 50, maxSec: 30, endSec: 1.0, pollMs: 200 };
+  const stopGates = [];
+  let stopGatesOpen = true, stopMeter = null;
+  function stopGate(name, node) {      // a gain only Stop and Play move (or an existing one nobody else writes)
+    const g = node || audioCtx.createGain();
+    g.gain.value = stopGatesOpen ? 1 : 0;
+    g.__stop = name; stopGates.push(g);
+    return g;
+  }
+  // ...and once a move is over, every gate is SET where it should be. Chrome
+  // does not run a gain's automation while nothing plays through it (the
+  // melody between notes): measured, the melody's gate was caught 97% of the
+  // way down a Stop and never ran the Play that followed, so it stayed at
+  // 0.03 (-30 dB) with the music playing again.
+  let stopSettle = null;
+  function moveStopGates(to, sec) {
+    stopGatesOpen = to > 0;
+    clearTimeout(stopSettle);
+    const now = audioCtx.currentTime;
+    const settle = () => stopGates.forEach((n) => { n.gain.cancelScheduledValues(0); n.gain.value = to; });
+    if (!(sec > 0)) { settle(); return; }
+    stopGates.forEach((n) => {
+      const g = n.gain, from = g.value;
+      g.cancelScheduledValues(0);
+      if (Math.abs(from - to) > 1e-4) g.setValueCurveAtTime(fadeCurve(from, to), now, sec);
+      else g.setValueAtTime(to, now);
+    });
+    stopSettle = setTimeout(settle, sec * 1000 + 60);
+  }
+  // what is left after the gates, after Volume and before the transport fade, in dB (RMS over ~0.34 s)
+  function stopTailDb() {
+    if (!stopMeter) return -Infinity;
+    const b = stopMeter.__buf || (stopMeter.__buf = new Float32Array(stopMeter.fftSize));
+    stopMeter.getFloatTimeDomainData(b);
+    let e = 0; for (let i = 0; i < b.length; i++) e += b[i] * b[i];
+    return 10 * Math.log10(e / b.length + 1e-30);
+  }
 
   let audioCtx = null;
   let mixBus = null, volumeGain = null, fadeGain = null, toneFilter = null, windDownGain = null, windLP = null, levelIn = null;
@@ -5711,7 +5793,9 @@ registerProcessor("fade-loop", FadeLoop);
         const node = new AudioWorkletNode(audioCtx, S.name, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
           channelCount: 2, channelCountMode: "explicit", channelInterpretation: "speakers", processorOptions: S.opts() });
         const out = audioCtx.createGain(); out.gain.value = 0;
-        node.connect(out); out.connect(to);
+        if (k === "spectral") node.connect(out);
+        else { const sg = stopGate(k); node.connect(sg); sg.connect(out); }   // a freeze and a loop: Stop cuts them (STOP)
+        out.connect(to);
         Object.assign(S, { node, out });
       }
       if (!S.node) return;
@@ -7004,7 +7088,10 @@ class MasterLevel extends AudioWorkletProcessor {
     this.xh = [(1 + cs) / 2 / b0, -(1 + cs) / b0, (1 + cs) / 2 / b0, -2 * cs / b0, (1 - al) / b0];
     this.xz = new Float64Array(16);
     this.agcDb = 0; this.upDb = 0; this.on = true; this.gLin = Math.pow(10, d.makeupDb / 20); this.uLin = 1; this.tick = 0;
-    this.port.onmessage = (e) => { if (e.data && "on" in e.data) this.on = !!e.data.on; };
+    // hold: the ride and the lift keep the gains they have (a Stop's tail, STOP: left to them, the lift
+    // held a dying reverb up by up to 9 dB, then let it go in steps as it fell past its floor)
+    this.hold = false;
+    this.port.onmessage = (e) => { if (!e.data) return; if ("on" in e.data) this.on = !!e.data.on; if ("hold" in e.data) this.hold = !!e.data.hold; };
   }
   process(ins, outs) {
     const x = ins[0], y = outs[0], n = y[0].length, d = this.d, sr = sampleRate, f1 = this.f1, f2 = this.f2, z = this.z;
@@ -7031,7 +7118,8 @@ class MasterLevel extends AudioWorkletProcessor {
     const st = this.filled ? -0.691 + 10 * Math.log10(this.sum / (this.filled * this.blockN) + 1e-20) : -120;
     const lm = -0.691 + 10 * Math.log10(this.env + 1e-20);
     let up = 0;
-    if (this.on) {
+    if (this.on && this.hold) up = this.upDb;
+    else if (this.on) {
       if (st + d.makeupDb > d.targetLufs - A.gateDb) {
         const want = Math.max(-A.rangeDb, Math.min(A.rangeDb, d.targetLufs - (st + d.makeupDb)));
         const diff = want - this.agcDb, rate = (Math.abs(diff) > A.windowDb ? A.fastDbPerSec : A.slowDbPerSec) * dt;
@@ -7365,7 +7453,7 @@ registerProcessor("scan-osc", ScanOsc);
     ensureFieldNodes();
     const inHp = audioCtx.createBiquadFilter(); inHp.type = "highpass"; inHp.frequency.value = RESONATE.inHz[0]; inHp.Q.value = qdB(0.7071);
     const inLp = audioCtx.createBiquadFilter(); inLp.type = "lowpass"; inLp.frequency.value = RESONATE.inHz[1]; inLp.Q.value = qdB(0.7071);
-    fieldBus.connect(inHp); inHp.connect(inLp);
+    fieldStop.connect(inHp); inHp.connect(inLp);
     resonate.out = audioCtx.createGain(); resonate.out.gain.value = RESONATE.gain;
     const wet = audioCtx.createGain(); wet.gain.value = Math.pow(10, RESONATE.wetDb / 20);
     resonate.out.connect(bandIn); resonate.out.connect(wet); wet.connect(fieldVerb.input);
@@ -7520,7 +7608,8 @@ registerProcessor("waveset-stretch", WavesetStretch);
         processorOptions: { ...WAVESET, seed: Math.floor(Math.random() * 2 ** 31) } });
       const out = audioCtx.createGain(); out.gain.value = 0;
       const dly = audioCtx.createGain(); dly.gain.value = WAVESET.dlySend;
-      node.connect(out); out.connect(musicBus); out.connect(dly); dly.connect(delayBus);
+      const ws = stopGate("waveset");   // (STOP)
+      node.connect(ws); ws.connect(out); out.connect(musicBus); out.connect(dly); dly.connect(delayBus);
       Object.assign(waveset, { node, out });
     }
     if (!waveset.node) return;
@@ -8050,6 +8139,7 @@ registerProcessor("demud", DeMud);
     shortGain = audioCtx.createGain();
     shortGain.gain.value = shortAmt();
     musicBus.gain.value = 1;
+    stopGate("music", musicBus);   // Stop closes it (STOP): nothing else writes this gain
     // the short loops' own auto filter (AUTO_FILTER)
     const loopAF = audioCtx.createBiquadFilter(); loopAF.type = "lowpass"; loopAF.Q.value = qdB(0.7071);
     loopAF.frequency.value = afHz(1);
@@ -8272,7 +8362,8 @@ registerProcessor("demud", DeMud);
     // dB: see qdB). The voices' own note Cutoff stays as it is.
     padFilter = audioCtx.createBiquadFilter(); padFilter.type = "lowpass";
     padFilter.Q.value = qdB(0.7071); padFilter.frequency.value = padFilterHz();
-    padSum.connect(padFilter); padFilter.connect(padPost);
+    const padStop = stopGate("pads");   // (STOP)
+    padSum.connect(padFilter); padFilter.connect(padStop); padStop.connect(padPost);
 
     // The loops join the melody and the arp on the music bus. preVerb is now
     // fed from the far end of the tape transport instead, so the order is
@@ -8711,7 +8802,8 @@ registerProcessor("demud", DeMud);
     // the hush joins here, past the level stage, at the stage's fixed gain
     // (its ride and its lift stay off it: see HUSH)
     hushJoin = audioCtx.createGain(); hushJoin.gain.value = levelIn.gain.value;
-    hushJoin.connect(volumeGain);
+    const hushStop = stopGate("hush");   // (STOP)
+    hushJoin.connect(hushStop); hushStop.connect(volumeGain);
     loadMaster();
     // The timer's wind-down lives on its own gain between Volume and the
     // transport fade, so it cannot fight the Level knob (which writes
@@ -8723,6 +8815,8 @@ registerProcessor("demud", DeMud);
     windLP = audioCtx.createBiquadFilter(); windLP.type = "lowpass";
     windLP.Q.value = qdB(0.7071); windLP.frequency.value = sleepyOpenHz();
     windDownGain.connect(windLP); windLP.connect(fadeGain);
+    stopMeter = audioCtx.createAnalyser(); stopMeter.fftSize = 16384;   // Stop listens here for the tail's end (STOP)
+    windLP.connect(stopMeter);
     fadeGain.connect(masterTrim);
     // MUTE sits AFTER the limiter, which is where the recorder taps, so
     // muting silences what is heard and not what is being recorded. A 40 ms
@@ -8755,7 +8849,8 @@ registerProcessor("demud", DeMud);
     // and chorus darken with it
     const melAF = audioCtx.createBiquadFilter(); melAF.type = "lowpass"; melAF.Q.value = qdB(0.7071);
     melAF.frequency.value = afHz(1);
-    melPan.connect(melAF); melAF.connect(melSect);
+    const melStop = stopGate("melody");          // before every send (STOP)
+    melPan.connect(melStop); melStop.connect(melAF); melAF.connect(melSect);
     pchorus.src = melAF; pchorus.dst = melSect;                 // the chorus (PCHORUS), in parallel
     autoFilters.mel = { f: melAF, x: 1, legEnd: Infinity };
     melSect.connect(musicBus);
@@ -8821,7 +8916,8 @@ registerProcessor("demud", DeMud);
     // now sweeps down to 250Hz — was removing most of what makes it grit.
     // It still follows Volume and the transport fade and still passes the
     // final soft clipper, so it can never clip on its own.
-    grainGain.connect(grainPan); grainPan.connect(bandIn);
+    const grainStop = stopGate("grain");   // (STOP)
+    grainGain.connect(grainStop); grainStop.connect(grainPan); grainPan.connect(bandIn);
     grainState = { nextTime: audioCtx.currentTime + 3.0, muted: false, lastAt: 0 };
 
     // Vinyl surface noise: a long looping crackle bed, on top with the hiss.
@@ -8835,7 +8931,8 @@ registerProcessor("demud", DeMud);
     crackleSrc.buffer = makeCrackleBuffer(audioCtx, 7);
     crackleSrc.loop = true;
     crackleSrc.connect(crackleHP); crackleHP.connect(crackleGain);
-    crackleGain.connect(bandIn);
+    const crackleStop = stopGate("crackle");   // (STOP)
+    crackleGain.connect(crackleStop); crackleStop.connect(bandIn);
     crackleSrc.start(audioCtx.currentTime + 0.05);
 
     // --- Wind ---------------------------------------------------------------
@@ -8901,7 +8998,8 @@ registerProcessor("demud", DeMud);
     windSrc.buffer = noiseBuffer;
     windSrc.loop = true;
     windSrc.connect(windHP); windHP.connect(windBP);
-    windBP.connect(windGain); windGain.connect(windPan);
+    const windStop = stopGate("wind");   // (STOP)
+    windBP.connect(windGain); windGain.connect(windStop); windStop.connect(windPan);
     windPan.connect(bandIn);                       // on top, like the hiss
     const windVerbSend = audioCtx.createGain();        // but with somewhere to go
     // Was 0.5. Reverberating broadband noise does not make space, it makes
@@ -14836,11 +14934,16 @@ registerProcessor("demud", DeMud);
   }
   async function startNow() {
     ensureAudioContext();
-    if (stopTimer) { clearTimeout(stopTimer); stopTimer = null; }
+    if (stopTimer) { clearTimeout(stopTimer); clearInterval(stopTimer); stopTimer = null; }
     if (audioCtx.state === "suspended") await audioCtx.resume();
 
     const now = audioCtx.currentTime;
     volumeGain.gain.setTargetAtTime(userVolume(), now, 0.02);
+    // the stop gates open (STOP): at once from silence, where the fade below
+    // does the rising; inside a Stop's tail, with the fade-in's own shape
+    const fresh = fadeGain.gain.value < 0.001;
+    moveStopGates(1, fresh ? 0 : FADE_IN_SEC);
+    if (masterStage.level) masterStage.level.port.postMessage({ hold: false });
     // THE FADE'S SHAPE (Denis, 2026-10-21: "first 6 seconds is absolute
     // silence. should be noticeable from 1st sec"). The music is there from
     // the first moment (-30 dB in the first half second), but the fade rose
@@ -14850,7 +14953,7 @@ registerProcessor("demud", DeMud);
     glideFade(1, FADE_IN_SEC);
     // the Cloud space's reverb comes in slowly: its 30 s tail fills as the
     // first chords arrive, and arriving at full level it overshot
-    if (isCloud() && cloudVerb) {
+    if (isCloud() && cloudVerb && fresh) {   // (not under a tail still ringing: it would drop)
       const g = cloudVerb.cloudOut.gain;
       g.cancelScheduledValues(now); g.setValueAtTime(CLOUD_SPACE.wet * 0.05, now);
       g.linearRampToValueAtTime(CLOUD_SPACE.wet, now + CLOUD_SPACE.startSec);
@@ -14898,7 +15001,7 @@ registerProcessor("demud", DeMud);
   //   music.
   //
   //   When it reaches zero it calls the ordinary stop(), so the ending is the
-  //   transport's own fade (FADE_OUT_SEC) rather than a cut.
+  //   transport's own stop (STOP) rather than a cut.
   //   THE WIND-DOWN (his ask, 2026-09-27: "yes, slow winding"). A short fade
   //   is fine for pressing Stop and wrong for falling asleep -- you notice
   //   it. So the last two minutes are a slow fade instead, and the timer's
@@ -14987,12 +15090,11 @@ registerProcessor("demud", DeMud);
     const g = windDownGain.gain;
     g.cancelScheduledValues(now);
     g.setValueAtTime(Math.max(0.0001, g.value), now);
-    g.setValueAtTime(1, now + FADE_OUT_SEC + 0.05);
-    if (windLP) {                        // the top held as it is, and put back in the silence
+    if (windLP) {                        // the top held as it is
       const f = windLP.frequency;
       f.cancelScheduledValues(now); f.setValueAtTime(Math.max(SLEEPY.endHz, f.value), now);
-      f.setValueAtTime(sleepyOpenHz(), now + FADE_OUT_SEC + 0.05);
     }
+    // both are put back by stop() in the silence, once the tail is out (STOP)
   }
   const timerTotal = () => {
     const h = Math.max(0, Math.min(12, parseInt($("timerH").value, 10) || 0));
@@ -15056,12 +15158,8 @@ registerProcessor("demud", DeMud);
     if (timer.left <= 0) {
       timer.armed = false; timer.left = 0; timer.winding = false;
       setTimerUI(); stop();
-      // put the wind back for whatever plays next
-      // (at +0.05, in the silence and before stop() puts the context to sleep
-      // at +0.1: at +0.2, as it was until 2026-11-13, the reset waited for
-      // the next Play and landed 0.1 s into it)
-      if (windDownGain) { const g = windDownGain.gain; g.cancelScheduledValues(now + FADE_OUT_SEC + 0.05); g.setValueAtTime(1, now + FADE_OUT_SEC + 0.05); }
-      sleepyOpen(now + FADE_OUT_SEC + 0.05);   // and the top (SLEEPY), with it
+      // the wind (and the top, SLEEPY) is put back for whatever plays next
+      // by stop() itself, in the silence before the audio sleeps (STOP)
       return;
     }
     if (!timer.winding && timer.left <= WIND_SEC) startWind(now, timer.left);
@@ -15070,11 +15168,11 @@ registerProcessor("demud", DeMud);
 
   function stop() {
     const now = audioCtx.currentTime;
-    if (timer.winding && !timer.armed) { /* the timer's own stop: leave it */ }
-    else if (timer.winding) holdWind(now);   // not cancelWind: that swelled, see holdWind
-    // the same shape going out: audible to the end of the 4 s instead of gone
-    // after two (the old fall lost 20 dB a second)
-    glideFade(0, FADE_OUT_SEC);
+    if (timer.winding) holdWind(now);    // not cancelWind: that swelled, see holdWind
+    // the notes and the noises go; the echoes and reverbs ring on (STOP)
+    const ref = stopTailDb();            // what was playing at the press
+    moveStopGates(0, STOP.cutSec);
+    if (masterStage.level) masterStage.level.port.postMessage({ hold: true });   // the tail at the press's gain (MASTER)
     jingleStop(now);
 
     clearInterval(schedulerHandle);
@@ -15085,13 +15183,31 @@ registerProcessor("demud", DeMud);
     // the clock goes back to zero the moment Stop is pressed (Denis 2026-12-03: "reset clock to 00 right when stop is pressed")
     $("roTime").textContent = "00:00 / fading out";
 
-    stopTimer = setTimeout(async () => {
-      clearInterval(uiHandle);
-      await audioCtx.suspend();
-      statusText.textContent = "stopped";
-      $("roTime").textContent = "00:00 / stopped";
-      stopTimer = null;
-    }, FADE_OUT_SEC * 1000 + 100);
+    // the tail is listened to until it has died away, then the transport
+    // fade takes the last of it
+    if (stopTimer) { clearTimeout(stopTimer); clearInterval(stopTimer); }
+    stopTimer = setInterval(() => {
+      const t = audioCtx.currentTime - now, db = stopTailDb();
+      if (t < STOP.cutSec + 0.4) return;           // the gates still closing, the meter still hearing them
+      if (t < STOP.maxSec && db > STOP.floorDb && db > ref - STOP.underDb) return;
+      clearInterval(stopTimer);
+      glideFade(0, STOP.endSec);
+      stopTimer = setTimeout(async () => {
+        // the wind and the top (SLEEPY) put back for whatever plays next,
+        // after holdWind or the timer's own stop, in the silence before the
+        // audio sleeps. SET, not scheduled: with the wind at nothing and the
+        // gates shut, Chrome left both where they were (measured: still 0 and
+        // 250 Hz once asleep), as it does a gain with nothing coming through
+        // (see moveStopGates)
+        if (windDownGain) { const g = windDownGain.gain; g.cancelScheduledValues(0); g.value = 1; }
+        if (windLP) { const f = windLP.frequency; f.cancelScheduledValues(0); f.value = sleepyOpenHz(); }
+        clearInterval(uiHandle);
+        await audioCtx.suspend();
+        statusText.textContent = "stopped";
+        $("roTime").textContent = "00:00 / stopped";
+        stopTimer = null;
+      }, STOP.endSec * 1000 + 100);
+    }, STOP.pollMs);
   }
 
   // The transport keys: play shows while stopped, stop while running.
@@ -15484,7 +15600,7 @@ registerProcessor("demud", DeMud);
     mediaKeys: () => mediaKeys, MEDIA_KEYS,
     LEAF, drawLeaves, WALL_PHOTOS, WALL_SHAPES, wallSlots, wallPlan, nextWallKind, startWall,
     get wallKind() { return wallKind; }, get wallPlaced() { return wallPlaced; },
-    get ctx() { return audioCtx; }, IDEAS_LAB, ideas, ideasSet, JUST, justFreq, justNotes, SCAN, SCAN_PROCESSOR_SRC, scanState, ensureScan, RESONATE, resonate, resonateFreqs, ensureResonate,
+    get ctx() { return audioCtx; }, STOP, stopGates, stopTailDb, get stopTimer() { return stopTimer; }, IDEAS_LAB, ideas, ideasSet, JUST, justFreq, justNotes, SCAN, SCAN_PROCESSOR_SRC, scanState, ensureScan, RESONATE, resonate, resonateFreqs, ensureResonate,
     get layers() { return layers.filter((l) => !l.second); }, get pad2Layers() { return layers.filter((l) => l.second); },
     PAD2_CONFIG, PAD2_PRESENCE, pad2Presence, pad2PresenceAt, pad2PresenceForce, pad2VoiceName, get pad2Gate() { return pad2Gate; },
     get limiter() { return limiter; },
@@ -15497,7 +15613,7 @@ registerProcessor("demud", DeMud);
     get fieldVerb() { return fieldVerb; },
     get fieldDry() { return fieldDry; },
     get fieldWet() { return fieldWet; },
-    FIELD_VERB,
+    FIELD_VERB, fieldWetAt,
     FIELD_LIBRARY,
     get sections() { return sections; },
     get SECTION() { return SECTION; },
